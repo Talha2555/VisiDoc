@@ -6,9 +6,8 @@ from backend.db.models import User, Document, ChatHistory
 from backend.api.auth import get_current_user
 from backend.db.vector_store import get_vector_store
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain.chains import create_retrieval_chain
-from langchain.chains.combine_documents import create_stuff_documents_chain
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
 import uuid
 
@@ -77,14 +76,16 @@ async def chat_with_document(
         ("human", "{input}"),
     ])
     
-    question_answer_chain = create_stuff_documents_chain(llm, prompt)
-    rag_chain = create_retrieval_chain(retriever, question_answer_chain)
+    # 1. Retrieve raw documents
+    docs = retriever.invoke(request.query)
     
-    response = rag_chain.invoke({"input": request.query})
-    answer = response["answer"]
+    # 2. Extract citations
+    citations = list(set([doc.metadata.get("page_number") for doc in docs if "page_number" in doc.metadata]))
     
-    # Extract citations (page numbers)
-    citations = list(set([doc.metadata.get("page_number") for doc in response["context"] if "page_number" in doc.metadata]))
+    # 3. Format context and invoke LCEL chain
+    context_text = "\n\n".join(doc.page_content for doc in docs)
+    chain = prompt | llm | StrOutputParser()
+    answer = chain.invoke({"context": context_text, "input": request.query})
     
     # Save AI response to chat history
     ai_msg = ChatHistory(
