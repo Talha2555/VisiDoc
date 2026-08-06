@@ -1,4 +1,4 @@
-﻿# AGENTS.md - VisiDoc
+# AGENTS.md - VisiDoc
 
 Persistent context for any agent working in this repo. Read this before making changes.
 Full design reference: docs/TDD.md
@@ -14,7 +14,7 @@ We are building in phases (see docs/TDD.md Section 12). Only work within the cur
 unless explicitly told otherwise. Do not implement functionality from a later phase even if it
 seems convenient to add while you are in a related file.
 
-Current phase: Phase 1 - Foundation (update this line as phases complete)
+Current phase: Phase 2 - Text-Only RAG (update this line as phases complete)
 
 ## Tech stack - do not substitute without asking
 
