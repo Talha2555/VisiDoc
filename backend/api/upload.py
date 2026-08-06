@@ -1,5 +1,6 @@
 import os
 import uuid
+import logging
 import shutil
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,6 +10,8 @@ from backend.api.auth import get_current_user
 from backend.pipelines.pdf_extractor import extract_text_from_pdf
 from backend.pipelines.chunking import chunk_text_blocks
 from backend.db.vector_store import store_chunks_in_qdrant
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -49,6 +52,7 @@ async def process_document_background(file_path: str, document_id: str):
                 await db.commit()
             
         except Exception as e:
+            logger.error(f"Background processing failed for document {document_id}: {e}", exc_info=True)
             await update_status(db, document_id, "processing", "failed", details=str(e))
             doc = await db.get(Document, uuid.UUID(document_id))
             if doc:

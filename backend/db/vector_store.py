@@ -7,8 +7,8 @@ from backend.core.config import settings
 
 def get_qdrant_client():
     if settings.QDRANT_API_KEY == "dummy" or not settings.QDRANT_API_KEY:
-        return QdrantClient(url=settings.QDRANT_URL)
-    return QdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY)
+        return QdrantClient(url=settings.QDRANT_URL, timeout=10.0)
+    return QdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY, timeout=10.0)
 
 def get_embeddings():
     return GoogleGenerativeAIEmbeddings(
