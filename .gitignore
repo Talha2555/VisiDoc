@@ -1,0 +1,25 @@
+﻿# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Node
+node_modules/
+.next/
+out/
+
+# Secrets
+.env
+.env.local
+
+# Data (real uploads/docstore contents — keep structure via .gitkeep only)
+data/uploads/*
+data/docstore/*
+!data/uploads/.gitkeep
+!data/docstore/.gitkeep
+
+# OS/editor cruft
+.DS_Store
+.vscode/
+*.log

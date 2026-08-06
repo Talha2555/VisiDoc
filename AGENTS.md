@@ -1,0 +1,87 @@
+﻿# AGENTS.md - VisiDoc
+
+Persistent context for any agent working in this repo. Read this before making changes.
+Full design reference: docs/TDD.md
+
+## What this project is
+
+VisiDoc is a multimodal RAG chatbot (PDF, image, chart, diagram, table, audio, video) built
+on the Google Gemini API. Primary demo document: "Attention Is All You Need" (Vaswani et al., 2017).
+
+## Current build phase
+
+We are building in phases (see docs/TDD.md Section 12). Only work within the current phase
+unless explicitly told otherwise. Do not implement functionality from a later phase even if it
+seems convenient to add while you are in a related file.
+
+Current phase: Phase 1 - Foundation (update this line as phases complete)
+
+## Tech stack - do not substitute without asking
+
+- Backend: Python, FastAPI, Pydantic, SQLAlchemy
+- AI framework: LangChain
+- Models: Gemini 2.5 Pro / Flash, Gemini Vision, Gemini Embeddings
+- Document processing: PyMuPDF, pdfplumber, Pytesseract
+- Media processing: Whisper, OpenCV, FFmpeg
+- Vector DB: Qdrant
+- Relational DB: PostgreSQL
+- Cache: Redis (semantic cache)
+- Frontend: React, Next.js, TypeScript, Tailwind CSS, shadcn/ui (UI screens designed in Google Stitch)
+- Deployment: Docker, Docker Compose
+- Observability/eval: LangSmith, Ragas
+
+## Folder structure - keep new files in the right place
+
+visidoc/
+- frontend/             (Next.js app - Stitch-generated screens land here)
+- backend/
+  - api/                (FastAPI routers)
+  - pipelines/          (PDF / image / audio / video processing)
+  - retrievers/         (Multi-Vector Retriever logic)
+  - main.py
+- data/
+  - uploads/            (raw uploaded files)
+  - docstore/           (raw images for Multi-Vector Retrieval)
+- docker/
+- docs/                 (TDD.md and other design docs)
+- tests/                (Ragas evaluation scripts)
+- requirements.txt
+- docker-compose.yml
+- .env                  (never commit this - see .env.example)
+
+## Environment variables
+
+Defined in .env (gitignored), template in .env.example:
+GEMINI_API_KEY, DATABASE_URL, QDRANT_URL, QDRANT_API_KEY, JWT_SECRET, REDIS_URL, LANGCHAIN_API_KEY
+
+## Git / commit conventions
+
+- Commit after each logical change, with a descriptive message. Do not batch an entire
+  multi-file task into one commit.
+- Never commit .env, data/uploads/* or data/docstore/* (real files) - placeholders only.
+- Before running terminal commands that install packages, modify the database schema, or touch
+  Docker, stop and summarize what you are about to do.
+
+## Open design decisions - ask before assuming
+
+These are unresolved per TDD Section 13. If a task touches one of these, ask which direction
+to take rather than picking one silently:
+
+1. Image classifier method (must NOT call Gemini - defeats the cost-saving purpose of Section 4.4)
+2. Gemini model split between classification/simple tasks (Flash) vs. final generation (Pro)
+3. Text chunking strategy (size/overlap/splitting method) for parent-child chunking
+4. Equation handling in PDF extraction (LaTeX vs. image vs. OCR passthrough)
+5. Qdrant to Document Store linking schema (metadata field vs. Postgres mapping table)
+6. Whether/when to add a re-ranking step to retrieval
+7. Video pipeline failure handling (e.g. fallback if key-frame extraction fails)
+8. Upload security hardening (magic-byte validation, size limits, sandboxing)
+9. Observability SLO thresholds (Ragas score minimum, latency percentile, alerting)
+
+## Things not to do
+
+- Do not implement Phase 3+ (image classification, Multi-Vector Retrieval, audio/video) while
+  Phase 1 or Phase 2 is in progress.
+- Do not wire the frontend to real API calls until Phase 2's /chat endpoint is validated -
+  Stitch-exported screens should stay as static/mock UI until then.
+- Do not add new top-level dependencies without noting them in requirements.txt /
+  package.json in the same commit.
