@@ -24,9 +24,22 @@ def extract_text_from_pdf(filepath: str) -> list[dict]:
                 text = b[4].strip()
                 if text:
                     extracted_data.append({
+                        "type": "text",
                         "text": text,
                         "page_number": page_num + 1
                     })
+                    
+        # Extract images
+        for img_info in page.get_images(full=True):
+            xref = img_info[0]
+            base_image = doc.extract_image(xref)
+            image_bytes = base_image["image"]
+            extracted_data.append({
+                "type": "image",
+                "image_bytes": image_bytes,
+                "ext": base_image["ext"],
+                "page_number": page_num + 1
+            })
                     
     doc.close()
     return extracted_data

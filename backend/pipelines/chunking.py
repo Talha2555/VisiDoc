@@ -30,10 +30,11 @@ def chunk_text_blocks(extracted_blocks: list[dict], document_id: str) -> list[Do
     
     page_texts = {}
     for block in extracted_blocks:
-        page = block['page_number']
-        if page not in page_texts:
-            page_texts[page] = []
-        page_texts[page].append(block['text'])
+        if block.get("type", "text") == "text":
+            page = block['page_number']
+            if page not in page_texts:
+                page_texts[page] = []
+            page_texts[page].append(block['text'])
         
     for page, texts in page_texts.items():
         page_content = "\n\n".join(texts)
