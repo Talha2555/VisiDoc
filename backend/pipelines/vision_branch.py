@@ -27,7 +27,16 @@ def process_image_with_vision(image_bytes: bytes, mime_type: str = "image/png") 
         )
         
         response = llm.invoke([message])
-        return response.content
+        content = response.content
+        if isinstance(content, list):
+            text_parts = []
+            for part in content:
+                if isinstance(part, str):
+                    text_parts.append(part)
+                elif isinstance(part, dict) and "text" in part:
+                    text_parts.append(part["text"])
+            return " ".join(text_parts)
+        return str(content)
     except Exception as e:
         logger.error(f"Vision processing failed: {e}")
         return ""

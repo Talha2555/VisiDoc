@@ -23,3 +23,5 @@ data/docstore/*
 .DS_Store
 .vscode/
 *.log
+
+.gemini/

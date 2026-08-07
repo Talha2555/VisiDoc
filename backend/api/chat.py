@@ -108,7 +108,7 @@ async def chat_with_document(
         f"Context:\n{context_text}"
     )
     
-    from langchain_core.messages import SystemMessage
+    from langchain_core.messages import SystemMessage, HumanMessage
     human_content = [{"type": "text", "text": request.query}] + images_content
     
     messages = [
@@ -116,7 +116,18 @@ async def chat_with_document(
         HumanMessage(content=human_content)
     ]
     
-    answer = llm.invoke(messages).content
+    response_content = llm.invoke(messages).content
+    
+    if isinstance(response_content, list):
+        text_parts = []
+        for part in response_content:
+            if isinstance(part, str):
+                text_parts.append(part)
+            elif isinstance(part, dict) and "text" in part:
+                text_parts.append(part["text"])
+        answer = " ".join(text_parts)
+    else:
+        answer = str(response_content)
     
     # Save AI response to chat history
     ai_msg = ChatHistory(
