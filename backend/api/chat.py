@@ -22,7 +22,7 @@ class ChatRequest(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str
-    citations: list[int]
+    citations: list[str]
 
 def get_llm():
     return ChatGoogleGenerativeAI(
@@ -78,7 +78,13 @@ async def chat_with_document(
     docs = retriever.invoke(request.query)
     
     # 2. Extract citations
-    citations = list(set([doc.metadata.get("page_number") for doc in docs if "page_number" in doc.metadata]))
+    citations_list = []
+    for doc_chunk in docs:
+        if "formatted_timestamp" in doc_chunk.metadata:
+            citations_list.append(doc_chunk.metadata["formatted_timestamp"])
+        elif "page_number" in doc_chunk.metadata:
+            citations_list.append(str(doc_chunk.metadata["page_number"]))
+    citations = list(set(citations_list))
     
     # 3. Format context and images
     context_texts = []
@@ -86,7 +92,7 @@ async def chat_with_document(
     
     for doc_chunk in docs:
         context_texts.append(doc_chunk.page_content)
-        if doc_chunk.metadata.get("type") == "image":
+        if doc_chunk.metadata.get("type") in ["image", "video_frame"]:
             image_id = doc_chunk.metadata.get("image_id")
             ext = doc_chunk.metadata.get("ext", "png")
             if image_id:
