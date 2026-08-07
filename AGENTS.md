@@ -14,7 +14,7 @@ We are building in phases (see docs/TDD.md Section 12). Only work within the cur
 unless explicitly told otherwise. Do not implement functionality from a later phase even if it
 seems convenient to add while you are in a related file.
 
-Current phase: Phase 3 - Image Pipeline & Multi-Vector Retrieval (update this line as phases complete)
+Current phase: Phase 4 - Audio & Video Processing
 
 ## Tech stack - do not substitute without asking
 
@@ -76,6 +76,7 @@ to take rather than picking one silently:
 7. Video pipeline failure handling (e.g. fallback if key-frame extraction fails)
 8. Upload security hardening (magic-byte validation, size limits, sandboxing)
 9. Observability SLO thresholds (Ragas score minimum, latency percentile, alerting)
+10. Retrieval ambiguity: generic queries (e.g., "the diagram") may retrieve an unintended image summary when multiple figures exist (re-ranking deferred per item 6).
 
 ## Things not to do
 
