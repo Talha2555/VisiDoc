@@ -38,50 +38,67 @@ async def update_status(db: AsyncSession, doc_id: str, step: str, status: str, d
 async def process_document_background(file_path: str, document_id: str):
     async with AsyncSessionLocal() as db:
         try:
-            # Step 1: Extraction
-            await update_status(db, document_id, "pdf_extraction", "in_progress")
-            extracted_blocks = extract_text_from_pdf(file_path)
-            await update_status(db, document_id, "pdf_extraction", "complete")
-            
             chunks = []
-            processed_blocks = []
             
-            # Step 1.5: Image Processing
-            for block in extracted_blocks:
-                if block.get("type") == "image":
-                    image_bytes = block["image_bytes"]
-                    ext = block.get("ext", "png")
-                    classification = classify_image(image_bytes)
-                    if classification == "text":
-                        text = process_image_with_ocr(image_bytes)
-                        if text:
-                            processed_blocks.append({"type": "text", "text": text, "page_number": block["page_number"]})
+            if file_path.lower().endswith(".pdf"):
+                # Step 1: Extraction
+                await update_status(db, document_id, "pdf_extraction", "in_progress")
+                extracted_blocks = extract_text_from_pdf(file_path)
+                await update_status(db, document_id, "pdf_extraction", "complete")
+                
+                processed_blocks = []
+                
+                # Step 1.5: Image Processing
+                for block in extracted_blocks:
+                    if block.get("type") == "image":
+                        image_bytes = block["image_bytes"]
+                        ext = block.get("ext", "png")
+                        classification = classify_image(image_bytes)
+                        if classification == "text":
+                            text = process_image_with_ocr(image_bytes)
+                            if text:
+                                processed_blocks.append({"type": "text", "text": text, "page_number": block["page_number"]})
+                        else:
+                            summary = process_image_with_vision(image_bytes)
+                            if summary:
+                                image_id = str(uuid.uuid4())
+                                # Save to docstore
+                                image_path = os.path.join(DOCSTORE_DIR, f"{image_id}.{ext}")
+                                with open(image_path, "wb") as f:
+                                    f.write(image_bytes)
+                                # Create a chunk directly for this image summary
+                                chunks.append(LangchainDocument(
+                                    page_content=summary,
+                                    metadata={
+                                        "document_id": document_id, 
+                                        "page_number": block["page_number"], 
+                                        "type": "image", 
+                                        "image_id": image_id,
+                                        "ext": ext
+                                    }
+                                ))
                     else:
-                        summary = process_image_with_vision(image_bytes)
-                        if summary:
-                            image_id = str(uuid.uuid4())
-                            # Save to docstore
-                            image_path = os.path.join(DOCSTORE_DIR, f"{image_id}.{ext}")
-                            with open(image_path, "wb") as f:
-                                f.write(image_bytes)
-                            # Create a chunk directly for this image summary
-                            chunks.append(LangchainDocument(
-                                page_content=summary,
-                                metadata={
-                                    "document_id": document_id, 
-                                    "page_number": block["page_number"], 
-                                    "type": "image", 
-                                    "image_id": image_id,
-                                    "ext": ext
-                                }
-                            ))
-                else:
-                    processed_blocks.append(block)
-            
-            # Step 2: Chunking
-            await update_status(db, document_id, "chunking", "in_progress")
-            chunks.extend(chunk_text_blocks(processed_blocks, document_id))
-            await update_status(db, document_id, "chunking", "complete")
+                        processed_blocks.append(block)
+                
+                # Step 2: Chunking
+                await update_status(db, document_id, "chunking", "in_progress")
+                chunks.extend(chunk_text_blocks(processed_blocks, document_id))
+                await update_status(db, document_id, "chunking", "complete")
+                
+            elif file_path.lower().endswith((".mp3", ".wav")):
+                from backend.pipelines.audio_pipeline import process_audio
+                await update_status(db, document_id, "audio_extraction", "in_progress")
+                chunks.extend(process_audio(file_path, document_id))
+                await update_status(db, document_id, "audio_extraction", "complete")
+                
+            elif file_path.lower().endswith(".mp4"):
+                from backend.pipelines.video_pipeline import process_video
+                await update_status(db, document_id, "video_processing", "in_progress")
+                video_chunks, errors = process_video(file_path, document_id)
+                chunks.extend(video_chunks)
+                status_msg = "complete_with_errors" if errors else "complete"
+                details = "; ".join(errors) if errors else None
+                await update_status(db, document_id, "video_processing", status_msg, details=details)
             
             # Step 3: Embed & Store
             await update_status(db, document_id, "vector_storage", "in_progress")
@@ -109,8 +126,8 @@ async def upload_document(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    if not file.filename.endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported in Phase 2.")
+    if not file.filename.lower().endswith((".pdf", ".mp3", ".wav", ".mp4")):
+        raise HTTPException(status_code=400, detail="Only PDF, MP3, WAV, and MP4 files are supported.")
         
     # Create DB record
     new_doc = Document(user_id=current_user.id, filename=file.filename, status="processing")
@@ -121,7 +138,8 @@ async def upload_document(
     doc_id_str = str(new_doc.id)
     
     # Save file
-    file_path = os.path.join(UPLOAD_DIR, f"{doc_id_str}.pdf")
+    ext = os.path.splitext(file.filename)[1].lower()
+    file_path = os.path.join(UPLOAD_DIR, f"{doc_id_str}{ext}")
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
         
