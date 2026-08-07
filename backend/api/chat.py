@@ -10,6 +10,8 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
 import uuid
+import os
+import base64
 from qdrant_client.http import models
 
 router = APIRouter()
@@ -72,28 +74,49 @@ async def chat_with_document(
     
     llm = get_llm()
     
-    system_prompt = (
-        "You are a helpful AI assistant answering questions based on the provided document context. "
-        "Use the following pieces of retrieved context to answer the question. "
-        "If you don't know the answer, say that you don't know. "
-        "Context: {context}"
-    )
-    
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", system_prompt),
-        ("human", "{input}"),
-    ])
-    
     # 1. Retrieve raw documents
     docs = retriever.invoke(request.query)
     
     # 2. Extract citations
     citations = list(set([doc.metadata.get("page_number") for doc in docs if "page_number" in doc.metadata]))
     
-    # 3. Format context and invoke LCEL chain
-    context_text = "\n\n".join(doc.page_content for doc in docs)
-    chain = prompt | llm | StrOutputParser()
-    answer = chain.invoke({"context": context_text, "input": request.query})
+    # 3. Format context and images
+    context_texts = []
+    images_content = []
+    
+    for doc_chunk in docs:
+        context_texts.append(doc_chunk.page_content)
+        if doc_chunk.metadata.get("type") == "image":
+            image_id = doc_chunk.metadata.get("image_id")
+            ext = doc_chunk.metadata.get("ext", "png")
+            if image_id:
+                image_path = os.path.join("data/docstore", f"{image_id}.{ext}")
+                if os.path.exists(image_path):
+                    with open(image_path, "rb") as f:
+                        b64_image = base64.b64encode(f.read()).decode("utf-8")
+                    mime = f"image/{ext}" if ext != "jpg" else "image/jpeg"
+                    images_content.append(
+                        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_image}"}}
+                    )
+
+    context_text = "\n\n".join(context_texts)
+    
+    system_prompt = (
+        "You are a helpful AI assistant answering questions based on the provided document context. "
+        "Use the following pieces of retrieved context to answer the question. "
+        "If you don't know the answer, say that you don't know. "
+        f"Context:\n{context_text}"
+    )
+    
+    from langchain_core.messages import SystemMessage
+    human_content = [{"type": "text", "text": request.query}] + images_content
+    
+    messages = [
+        SystemMessage(content=system_prompt),
+        HumanMessage(content=human_content)
+    ]
+    
+    answer = llm.invoke(messages).content
     
     # Save AI response to chat history
     ai_msg = ChatHistory(

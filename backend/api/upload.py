@@ -11,12 +11,19 @@ from backend.pipelines.pdf_extractor import extract_text_from_pdf
 from backend.pipelines.chunking import chunk_text_blocks
 from backend.db.vector_store import store_chunks_in_qdrant
 
+from langchain_core.documents import Document as LangchainDocument
+from backend.pipelines.image_classifier import classify_image
+from backend.pipelines.ocr_branch import process_image_with_ocr
+from backend.pipelines.vision_branch import process_image_with_vision
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 UPLOAD_DIR = "data/uploads"
+DOCSTORE_DIR = "data/docstore"
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+os.makedirs(DOCSTORE_DIR, exist_ok=True)
 
 async def update_status(db: AsyncSession, doc_id: str, step: str, status: str, details: str = None):
     new_status = ProcessingStatus(
@@ -36,9 +43,44 @@ async def process_document_background(file_path: str, document_id: str):
             extracted_blocks = extract_text_from_pdf(file_path)
             await update_status(db, document_id, "pdf_extraction", "complete")
             
+            chunks = []
+            processed_blocks = []
+            
+            # Step 1.5: Image Processing
+            for block in extracted_blocks:
+                if block.get("type") == "image":
+                    image_bytes = block["image_bytes"]
+                    ext = block.get("ext", "png")
+                    classification = classify_image(image_bytes)
+                    if classification == "text":
+                        text = process_image_with_ocr(image_bytes)
+                        if text:
+                            processed_blocks.append({"type": "text", "text": text, "page_number": block["page_number"]})
+                    else:
+                        summary = process_image_with_vision(image_bytes)
+                        if summary:
+                            image_id = str(uuid.uuid4())
+                            # Save to docstore
+                            image_path = os.path.join(DOCSTORE_DIR, f"{image_id}.{ext}")
+                            with open(image_path, "wb") as f:
+                                f.write(image_bytes)
+                            # Create a chunk directly for this image summary
+                            chunks.append(LangchainDocument(
+                                page_content=summary,
+                                metadata={
+                                    "document_id": document_id, 
+                                    "page_number": block["page_number"], 
+                                    "type": "image", 
+                                    "image_id": image_id,
+                                    "ext": ext
+                                }
+                            ))
+                else:
+                    processed_blocks.append(block)
+            
             # Step 2: Chunking
             await update_status(db, document_id, "chunking", "in_progress")
-            chunks = chunk_text_blocks(extracted_blocks, document_id)
+            chunks.extend(chunk_text_blocks(processed_blocks, document_id))
             await update_status(db, document_id, "chunking", "complete")
             
             # Step 3: Embed & Store
