@@ -12,7 +12,7 @@ def get_qdrant_client():
 
 def get_embeddings():
     return GoogleGenerativeAIEmbeddings(
-        model="models/embedding-001",
+        model="gemini-embedding-2-preview",
         google_api_key=settings.GEMINI_API_KEY
     )
 
@@ -23,7 +23,7 @@ def ensure_collection_exists(client: QdrantClient):
     if not client.collection_exists(COLLECTION_NAME):
         client.create_collection(
             collection_name=COLLECTION_NAME,
-            vectors_config=VectorParams(size=768, distance=Distance.COSINE) # Gemini embedding-001 size is 768
+            vectors_config=VectorParams(size=3072, distance=Distance.COSINE) # Gemini embedding-2-preview size is 3072
         )
 
 def store_chunks_in_qdrant(chunks: list[Document]):

@@ -10,6 +10,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
 import uuid
+from qdrant_client.http import models
 
 router = APIRouter()
 
@@ -23,7 +24,7 @@ class ChatResponse(BaseModel):
 
 def get_llm():
     return ChatGoogleGenerativeAI(
-        model="gemini-2.5-flash",
+        model="gemini-3.6-flash",
         google_api_key=settings.GEMINI_API_KEY,
         temperature=0.2
     )
@@ -58,7 +59,14 @@ async def chat_with_document(
     retriever = vector_store.as_retriever(
         search_kwargs={
             "k": 5,
-            "filter": {"document_id": request.document_id}
+            "filter": models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="metadata.document_id",
+                        match=models.MatchValue(value=request.document_id),
+                    )
+                ]
+            )
         }
     )
     
