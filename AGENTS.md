@@ -14,13 +14,13 @@ We are building in phases (see docs/TDD.md Section 12). Only work within the cur
 unless explicitly told otherwise. Do not implement functionality from a later phase even if it
 seems convenient to add while you are in a related file.
 
-Current phase: Phase 4 - Audio & Video Processing
+Current phase: Phase 5
 
 ## Tech stack - do not substitute without asking
 
 - Backend: Python, FastAPI, Pydantic, SQLAlchemy
 - AI framework: LangChain
-- Models: Gemini 2.5 Pro / Flash, Gemini Vision, Gemini Embeddings
+- Models: Gemini 3.5 Flash, Gemini Vision, Gemini Embeddings (NOTE: gemini-2.5-flash is deprecated/returns 404; gemini-3.6-flash has a strict 20 req/day free tier quota limit. Use gemini-3.5-flash for both chat and vision tasks.)
 - Document processing: PyMuPDF, pdfplumber, Pytesseract
 - Media processing: Whisper, OpenCV, FFmpeg
 - Vector DB: Qdrant

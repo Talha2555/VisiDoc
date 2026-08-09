@@ -19,7 +19,8 @@ def format_timestamp(seconds: float) -> str:
 def process_audio(file_path: str, document_id: str) -> List[LangchainDocument]:
     """Transcribe audio using Groq Whisper API and return Langchain chunks."""
     try:
-        client = Groq(api_key=settings.GROQ_API_KEY)
+        import httpx
+        client = Groq(api_key=settings.GROQ_API_KEY, http_client=httpx.Client())
         
         with open(file_path, "rb") as f:
             transcription = client.audio.transcriptions.create(

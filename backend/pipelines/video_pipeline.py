@@ -4,6 +4,7 @@ import logging
 import tempfile
 import cv2
 import ffmpeg
+import time
 from typing import List, Tuple
 from langchain_core.documents import Document as LangchainDocument
 from backend.pipelines.audio_pipeline import process_audio, format_timestamp
@@ -65,7 +66,9 @@ def process_video(file_path: str, document_id: str) -> Tuple[List[LangchainDocum
         if fps <= 0:
             fps = 30.0 # fallback
             
-        frame_interval = int(fps * 5) # 1 frame every 5 seconds
+        frame_interval = int(fps * 15) # 1 frame every 15 seconds
+        max_vision_frames = 10
+        processed_vision_frames = 0
         
         frame_count = 0
         success, frame = cap.read()
@@ -93,8 +96,16 @@ def process_video(file_path: str, document_id: str) -> Tuple[List[LangchainDocum
                                 }
                             ))
                     else:
+                        if processed_vision_frames >= max_vision_frames:
+                            logger.warning(f"Reached max vision frames ({max_vision_frames}) for video {file_path}. Skipping remaining keyframes.")
+                            break
+                            
+                        # Sleep to respect 15 RPM limit (1 req / 4s)
+                        time.sleep(4)
+                        
                         summary = process_image_with_vision(image_bytes)
                         if summary:
+                            processed_vision_frames += 1
                             image_id = str(uuid.uuid4())
                             image_path = os.path.join(DOCSTORE_DIR, f"{image_id}.png")
                             with open(image_path, "wb") as f:

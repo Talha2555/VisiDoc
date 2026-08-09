@@ -3,8 +3,16 @@ import logging
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage
 from backend.core.config import settings
+from tenacity import retry, wait_exponential, stop_after_attempt
 
 logger = logging.getLogger(__name__)
+
+@retry(
+    wait=wait_exponential(multiplier=5, min=15, max=60), 
+    stop=stop_after_attempt(5)
+)
+def _invoke_vision(llm, message):
+    return llm.invoke([message])
 
 def process_image_with_vision(image_bytes: bytes, mime_type: str = "image/png") -> str:
     """
@@ -20,13 +28,13 @@ def process_image_with_vision(image_bytes: bytes, mime_type: str = "image/png") 
             ]
         )
         
-        # Using gemini-3.6-flash as it is inherently multimodal
+        # Using gemini-3.5-flash as it is inherently multimodal and available
         llm = ChatGoogleGenerativeAI(
-            model="gemini-3.6-flash",
+            model="gemini-3.5-flash",
             google_api_key=settings.GEMINI_API_KEY
         )
         
-        response = llm.invoke([message])
+        response = _invoke_vision(llm, message)
         content = response.content
         if isinstance(content, list):
             text_parts = []
