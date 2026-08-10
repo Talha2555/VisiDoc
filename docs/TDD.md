@@ -164,13 +164,13 @@ Features include conversation history, streaming responses, citation support, so
 ### Backend
 - Core: Python, FastAPI, Pydantic, SQLAlchemy.
 - AI Framework: LangChain (Document Loaders, Multi-Vector Retriever, Chains, Memory).
-- Models: Gemini 2.5 Pro / Flash, Gemini Vision.
+- Models: `gemini-3.5-flash` (Note: confirmed strict 20 req/day free tier limit), `models/embedding-001` (Embeddings).
 - Document Processing: PyMuPDF, pdfplumber, Pytesseract.
-- Media Processing: Whisper, OpenCV, FFmpeg.
+- Media Processing: Whisper (via Groq API for fast transcription), OpenCV, FFmpeg.
 
 ### Infrastructure & Data
 - Embeddings: Gemini Embeddings.
-- Vector Database: Qdrant.
+- Vector Database: Qdrant (v1.19.0).
 - Database: PostgreSQL.
 - Caching: Redis (Semantic Cache).
 - Deployment: Docker, Docker Compose.
@@ -359,3 +359,11 @@ The project will be considered successful if it passes objective evaluation fram
 - Semantic cache successfully intercepts repeated queries, dropping response time to < 1 second.
 - Provide a professional, light-themed frontend experience built via Google Stitch.
 - Expose documented backend APIs and run locally using Docker Compose.
+
+---
+
+## 15. Implementation Notes
+
+- **Caching Architecture (Phase 5):** The Semantic Cache is split into an L1 Exact Cache (Redis string exact-match) and an L2 Semantic Cache (Redis vector similarity). This guarantees sub-50ms response times for byte-identical repeated queries by entirely bypassing the 5-7s latency of the Gemini Embedding API.
+- **Quota Constraints:** We hit a strict 20 req/day quota limit on `gemini-3.5-flash` during Phase 5 testing (metric: `generate_content_free_tier_requests`). The earlier assumption of 1,500 req/day does not apply to this specific model.
+- **Redis Integration:** LangChain's `RedisSemanticCache` abstraction was swapped out for the lower-level `langchain_community.vectorstores.Redis` to enable explicit `@document_id:{id}` metadata filtering, preventing index bloat and ensuring strict document isolation.

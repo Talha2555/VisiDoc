@@ -20,7 +20,7 @@ Current phase: Phase 5
 
 - Backend: Python, FastAPI, Pydantic, SQLAlchemy
 - AI framework: LangChain
-- Models: Gemini 3.5 Flash, Gemini Vision, Gemini Embeddings (NOTE: gemini-2.5-flash is deprecated/returns 404; gemini-3.6-flash has a strict 20 req/day free tier quota limit. Use gemini-3.5-flash for both chat and vision tasks.)
+- Models: Gemini 3.5 Flash, Gemini Vision, Gemini Embeddings (NOTE: gemini-2.5-flash is deprecated/returns 404; gemini-3.5-flash actually has a strict confirmed 20 req/day free tier quota limit, correcting the earlier assumption of 1,500/day. Use with caution or verify quota before continuing).
 - Document processing: PyMuPDF, pdfplumber, Pytesseract
 - Media processing: Whisper, OpenCV, FFmpeg
 - Vector DB: Qdrant
