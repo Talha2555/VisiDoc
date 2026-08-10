@@ -4,8 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.db.session import get_db
 from backend.db.models import User, Document, ChatHistory
 from backend.api.auth import get_current_user
-from backend.db.vector_store import get_vector_store
-from langchain_google_genai import ChatGoogleGenerativeAI
+import logging
+from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+from langchain_community.vectorstores import Redis
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.outputs import Generation
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
@@ -53,6 +56,126 @@ async def chat_with_document(
     )
     db.add(user_msg)
     await db.commit()
+
+    import time
+    import hashlib
+    import redis.asyncio as redis_async
+    t0 = time.time()
+    
+    logger = logging.getLogger("api.chat")
+    logger.setLevel(logging.INFO)
+    if not logger.handlers:
+        import sys
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter('%(levelname)s: %(message)s'))
+        logger.addHandler(handler)
+        
+    # 1. Exact String Cache (L1 Cache)
+    # This completely skips the Gemini Embedding API latency
+    query_hash = hashlib.sha256(request.query.encode()).hexdigest()
+    exact_cache_key = f"exact_cache:{request.document_id}:{query_hash}"
+    
+    redis_client = redis_async.from_url(settings.REDIS_URL)
+    
+    try:
+        print(f"DEBUG: exact_cache_key = {exact_cache_key}", flush=True)
+        exact_match = await redis_client.get(exact_cache_key)
+        if exact_match:
+            answer = exact_match.decode("utf-8")
+            print(
+                f"INFO: EXACT CACHE HIT: User {current_user.id} | Doc {request.document_id} | "
+                f"Query: '{request.query}' | Time: {time.time() - t0:.3f}s",
+                flush=True
+            )
+            
+            # Save cache hit to chat history
+            ai_msg = ChatHistory(
+                user_id=current_user.id,
+                document_id=doc.id,
+                message=answer,
+                role="ai"
+            )
+            db.add(ai_msg)
+            await db.commit()
+            return ChatResponse(answer=answer, citations=[])
+    except Exception as e:
+        print(f"WARNING: Exact Cache lookup error: {e}", flush=True)
+
+    # 2. Semantic Cache (L2 Cache)
+    embeddings = GoogleGenerativeAIEmbeddings(
+        model="models/embedding-001",
+        google_api_key=settings.GEMINI_API_KEY
+    )
+    
+    cache_store = Redis(
+        redis_url=settings.REDIS_URL,
+        index_name="semantic_cache",
+        embedding=embeddings,
+    )
+    
+    try:
+        from redis.exceptions import ResponseError
+        try:
+            filter_str = f"@document_id:{{{request.document_id}}}"
+            
+            t_emb_start = time.time()
+            results = cache_store.similarity_search_with_score(
+                request.query, 
+                k=1, 
+                filter=filter_str
+            )
+            t_search_end = time.time()
+            
+            print(f"INSTRUMENTATION: cache_store.similarity_search_with_score took {t_search_end - t_emb_start:.3f}s", flush=True)
+            
+        except ResponseError as e:
+            if "Unknown Index name" in str(e):
+                results = []
+            else:
+                raise e
+        except Exception as e:
+            # Fallback if string filter throws something else in newer langchain versions
+            print(f"WARNING: Semantic Cache filter fallback: {e}", flush=True)
+            results = []
+
+        if results:
+            cached_doc, score = results[0]
+            # Langchain Redis returns distance for score. Lower is better.
+            similarity = 1.0 - score
+            
+            if similarity >= 0.92:
+                print(
+                    f"INFO: CACHE HIT: User {current_user.id} | Doc {request.document_id} | "
+                    f"Query: '{request.query}' | Matched: '{cached_doc.page_content}' | Score: {similarity:.4f}",
+                    flush=True
+                )
+                answer = cached_doc.metadata.get("answer", "")
+                
+                # Save cache hit to chat history
+                ai_msg = ChatHistory(
+                    user_id=current_user.id,
+                    document_id=doc.id,
+                    message=answer,
+                    role="ai"
+                )
+                db.add(ai_msg)
+                await db.commit()
+                return ChatResponse(answer=answer, citations=[])
+            else:
+                print(
+                    f"INFO: CACHE MISS (low score): User {current_user.id} | Doc {request.document_id} | "
+                    f"Query: '{request.query}' | Best Match: '{cached_doc.page_content}' | Score: {similarity:.4f}",
+                    flush=True
+                )
+        else:
+            print(
+                f"INFO: CACHE MISS (no matches): User {current_user.id} | Doc {request.document_id} | "
+                f"Query: '{request.query}'",
+                flush=True
+            )
+            
+    except Exception as e:
+        print(f"WARNING: Semantic Cache lookup error (proceeding with generation): {e}", flush=True)
 
     # RAG setup
     vector_store = get_vector_store()
@@ -135,6 +258,25 @@ async def chat_with_document(
     else:
         answer = str(response_content)
     
+    # Update Exact Cache
+    try:
+        await redis_client.set(exact_cache_key, answer)
+    except Exception as e:
+        print(f"WARNING: Failed to update Exact Cache: {e}", flush=True)
+
+    # Update Semantic Cache
+    try:
+        # We store the user's query as the page_content and the answer/document_id in metadata
+        cache_store.add_texts(
+            texts=[request.query],
+            metadatas=[{
+                "document_id": request.document_id,
+                "answer": answer
+            }]
+        )
+    except Exception as e:
+        print(f"WARNING: Failed to update Semantic Cache: {e}", flush=True)
+
     # Save AI response to chat history
     ai_msg = ChatHistory(
         user_id=current_user.id,
