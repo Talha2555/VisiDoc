@@ -16,8 +16,10 @@ def test_cache():
     r1 = requests.post(f"{API_URL}/api/chat/", json=chat_payload, headers=headers)
     t1 = time.time() - start
     if r1.status_code == 200:
+        res1 = r1.json()
         print(f"Time: {t1:.2f}s")
-        print(f"Response: {r1.json()['answer'][:100]}...")
+        print(f"Response: {res1['answer'][:100]}...")
+        print(f"Citations: {res1.get('citations')}")
     else:
         print(f"Error {r1.status_code}: {r1.text}")
         return
@@ -28,8 +30,10 @@ def test_cache():
     r2 = requests.post(f"{API_URL}/api/chat/", json=chat_payload, headers=headers)
     t2 = time.time() - start2
     if r2.status_code == 200:
+        res2 = r2.json()
         print(f"Time: {t2:.2f}s")
-        print(f"Response: {r2.json()['answer'][:100]}...")
+        print(f"Response: {res2['answer'][:100]}...")
+        print(f"Citations: {res2.get('citations')}")
     else:
         print(f"Error {r2.status_code}: {r2.text}")
         return

@@ -5,13 +5,14 @@ from backend.db.session import get_db
 from backend.db.models import User, Document, ChatHistory
 from backend.api.auth import get_current_user
 import logging
-from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+import json
+from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_community.vectorstores import Redis
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.outputs import Generation
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
+from backend.db.vector_store import get_vector_store, get_embeddings
 import uuid
 import os
 import base64
@@ -81,7 +82,15 @@ async def chat_with_document(
         print(f"DEBUG: exact_cache_key = {exact_cache_key}", flush=True)
         exact_match = await redis_client.get(exact_cache_key)
         if exact_match:
-            answer = exact_match.decode("utf-8")
+            raw_data = exact_match.decode("utf-8")
+            try:
+                cached_payload = json.loads(raw_data)
+                answer = cached_payload.get("answer", "")
+                citations = cached_payload.get("citations", [])
+            except Exception:
+                answer = raw_data
+                citations = []
+
             print(
                 f"INFO: EXACT CACHE HIT: User {current_user.id} | Doc {request.document_id} | "
                 f"Query: '{request.query}' | Time: {time.time() - t0:.3f}s",
@@ -97,15 +106,12 @@ async def chat_with_document(
             )
             db.add(ai_msg)
             await db.commit()
-            return ChatResponse(answer=answer, citations=[])
+            return ChatResponse(answer=answer, citations=citations)
     except Exception as e:
         print(f"WARNING: Exact Cache lookup error: {e}", flush=True)
 
     # 2. Semantic Cache (L2 Cache)
-    embeddings = GoogleGenerativeAIEmbeddings(
-        model="models/embedding-001",
-        google_api_key=settings.GEMINI_API_KEY
-    )
+    embeddings = get_embeddings()
     
     cache_store = Redis(
         redis_url=settings.REDIS_URL,
@@ -150,6 +156,16 @@ async def chat_with_document(
                     flush=True
                 )
                 answer = cached_doc.metadata.get("answer", "")
+                raw_citations = cached_doc.metadata.get("citations", [])
+                if isinstance(raw_citations, str):
+                    try:
+                        citations = json.loads(raw_citations)
+                    except Exception:
+                        citations = [raw_citations] if raw_citations else []
+                elif isinstance(raw_citations, list):
+                    citations = raw_citations
+                else:
+                    citations = []
                 
                 # Save cache hit to chat history
                 ai_msg = ChatHistory(
@@ -160,7 +176,7 @@ async def chat_with_document(
                 )
                 db.add(ai_msg)
                 await db.commit()
-                return ChatResponse(answer=answer, citations=[])
+                return ChatResponse(answer=answer, citations=citations)
             else:
                 print(
                     f"INFO: CACHE MISS (low score): User {current_user.id} | Doc {request.document_id} | "
@@ -260,18 +276,20 @@ async def chat_with_document(
     
     # Update Exact Cache
     try:
-        await redis_client.set(exact_cache_key, answer)
+        cache_payload = json.dumps({"answer": answer, "citations": citations})
+        await redis_client.set(exact_cache_key, cache_payload)
     except Exception as e:
         print(f"WARNING: Failed to update Exact Cache: {e}", flush=True)
 
     # Update Semantic Cache
     try:
-        # We store the user's query as the page_content and the answer/document_id in metadata
+        # We store the user's query as the page_content and the answer/document_id/citations in metadata
         cache_store.add_texts(
             texts=[request.query],
             metadatas=[{
                 "document_id": request.document_id,
-                "answer": answer
+                "answer": answer,
+                "citations": json.dumps(citations)
             }]
         )
     except Exception as e:
