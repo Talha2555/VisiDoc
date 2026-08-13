@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+frontend
+node_modules
+data/uploads/*
+!data/uploads/.gitkeep
+data/docstore/*
+!data/docstore/.gitkeep

@@ -2,8 +2,9 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install system dependencies (e.g. for psycopg2/asyncpg if needed)
-RUN apt-get update && apt-get install -y gcc tesseract-ocr ffmpeg libsm6 libxext6 && rm -rf /var/lib/apt/lists/*
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends gcc tesseract-ocr ffmpeg libsm6 libxext6 && rm -rf /var/lib/apt/lists/*
+
 
 COPY requirements.txt .
 
