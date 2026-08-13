@@ -17,98 +17,65 @@ import uuid
 import os
 import base64
 from qdrant_client.http import models
+from langsmith import traceable
+import langsmith as ls
+import time
+import hashlib
+import redis.asyncio as redis_async
 
 router = APIRouter()
 
 class ChatRequest(BaseModel):
     document_id: str
     query: str
+    bypass_cache: bool = False
 
 class ChatResponse(BaseModel):
     answer: str
     citations: list[str]
+    retrieved_contexts: list[str] = []
 
 def get_llm():
     return ChatGoogleGenerativeAI(
-        model="gemini-3.5-flash",
+        model="gemini-3.6-flash",
         google_api_key=settings.GEMINI_API_KEY,
-        temperature=0.2
+        temperature=0.0
     )
 
-@router.post("/", response_model=ChatResponse)
-async def chat_with_document(
-    request: ChatRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db)
-):
-    # Verify document belongs to user and is ready
-    doc = await db.get(Document, uuid.UUID(request.document_id))
-    if not doc or doc.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Document not found.")
-    if doc.status != "ready":
-        raise HTTPException(status_code=400, detail="Document is not ready for querying.")
-    
-    # Save user query to chat history
-    user_msg = ChatHistory(
-        user_id=current_user.id,
-        document_id=doc.id,
-        message=request.query,
-        role="user"
-    )
-    db.add(user_msg)
-    await db.commit()
-
-    import time
-    import hashlib
-    import redis.asyncio as redis_async
+@traceable(run_type="chain", name="VisiDoc Chat Pipeline")
+async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_cache: bool = False) -> tuple[str, list[str], list[str]]:
     t0 = time.time()
     
-    logger = logging.getLogger("api.chat")
-    logger.setLevel(logging.INFO)
-    if not logger.handlers:
-        import sys
-        handler = logging.StreamHandler(sys.stdout)
-        handler.setFormatter(logging.Formatter('%(levelname)s: %(message)s'))
-        logger.addHandler(handler)
-        
     # 1. Exact String Cache (L1 Cache)
     # This completely skips the Gemini Embedding API latency
-    query_hash = hashlib.sha256(request.query.encode()).hexdigest()
-    exact_cache_key = f"exact_cache:{request.document_id}:{query_hash}"
+    query_hash = hashlib.sha256(query.encode()).hexdigest()
+    exact_cache_key = f"exact_cache:{document_id}:{query_hash}"
     
     redis_client = redis_async.from_url(settings.REDIS_URL)
     
-    try:
-        print(f"DEBUG: exact_cache_key = {exact_cache_key}", flush=True)
-        exact_match = await redis_client.get(exact_cache_key)
-        if exact_match:
-            raw_data = exact_match.decode("utf-8")
-            try:
-                cached_payload = json.loads(raw_data)
-                answer = cached_payload.get("answer", "")
-                citations = cached_payload.get("citations", [])
-            except Exception:
-                answer = raw_data
-                citations = []
+    if not bypass_cache:
+        try:
+            print(f"DEBUG: exact_cache_key = {exact_cache_key}", flush=True)
+            exact_match = await redis_client.get(exact_cache_key)
+            if exact_match:
+                raw_data = exact_match.decode("utf-8")
+                try:
+                    cached_payload = json.loads(raw_data)
+                    answer = cached_payload.get("answer", "")
+                    citations = cached_payload.get("citations", [])
+                except Exception:
+                    answer = raw_data
+                    citations = []
 
-            print(
-                f"INFO: EXACT CACHE HIT: User {current_user.id} | Doc {request.document_id} | "
-                f"Query: '{request.query}' | Time: {time.time() - t0:.3f}s",
-                flush=True
-            )
-            
-            # Save cache hit to chat history
-            ai_msg = ChatHistory(
-                user_id=current_user.id,
-                document_id=doc.id,
-                message=answer,
-                role="ai"
-            )
-            db.add(ai_msg)
-            await db.commit()
-            return ChatResponse(answer=answer, citations=citations)
-    except Exception as e:
-        print(f"WARNING: Exact Cache lookup error: {e}", flush=True)
+                print(
+                    f"INFO: EXACT CACHE HIT: User {user_id} | Doc {document_id} | "
+                    f"Query: '{query}' | Time: {time.time() - t0:.3f}s",
+                    flush=True
+                )
+                ls.set_run_metadata(cache_status="hit_l1")
+                return answer, citations, []
+        except Exception as e:
+            print(f"WARNING: Exact Cache lookup error: {e}", flush=True)
 
     # 2. Semantic Cache (L2 Cache)
     embeddings = get_embeddings()
@@ -117,86 +84,82 @@ async def chat_with_document(
         redis_url=settings.REDIS_URL,
         index_name="semantic_cache",
         embedding=embeddings,
+        index_schema={
+            "tag": [{"name": "document_id"}],
+            "text": [{"name": "answer"}, {"name": "citations"}],
+        },
     )
     
-    try:
-        from redis.exceptions import ResponseError
+    if not bypass_cache:
         try:
-            filter_str = f"@document_id:{{{request.document_id}}}"
-            
-            t_emb_start = time.time()
-            results = cache_store.similarity_search_with_score(
-                request.query, 
-                k=1, 
-                filter=filter_str
-            )
-            t_search_end = time.time()
-            
-            print(f"INSTRUMENTATION: cache_store.similarity_search_with_score took {t_search_end - t_emb_start:.3f}s", flush=True)
-            
-        except ResponseError as e:
-            if "Unknown Index name" in str(e):
-                results = []
-            else:
-                raise e
-        except Exception as e:
-            # Fallback if string filter throws something else in newer langchain versions
-            print(f"WARNING: Semantic Cache filter fallback: {e}", flush=True)
-            results = []
-
-        if results:
-            cached_doc, score = results[0]
-            # Langchain Redis returns distance for score. Lower is better.
-            similarity = 1.0 - score
-            
-            if similarity >= 0.92:
-                print(
-                    f"INFO: CACHE HIT: User {current_user.id} | Doc {request.document_id} | "
-                    f"Query: '{request.query}' | Matched: '{cached_doc.page_content}' | Score: {similarity:.4f}",
-                    flush=True
-                )
-                answer = cached_doc.metadata.get("answer", "")
-                raw_citations = cached_doc.metadata.get("citations", [])
-                if isinstance(raw_citations, str):
-                    try:
-                        citations = json.loads(raw_citations)
-                    except Exception:
-                        citations = [raw_citations] if raw_citations else []
-                elif isinstance(raw_citations, list):
-                    citations = raw_citations
-                else:
-                    citations = []
+            from redis.exceptions import ResponseError
+            try:
+                filter_str = f'@document_id:{{"{document_id}"}}'
                 
-                # Save cache hit to chat history
-                ai_msg = ChatHistory(
-                    user_id=current_user.id,
-                    document_id=doc.id,
-                    message=answer,
-                    role="ai"
+                t_emb_start = time.time()
+                results = cache_store.similarity_search_with_score(
+                    query, 
+                    k=1, 
+                    filter=filter_str
                 )
-                db.add(ai_msg)
-                await db.commit()
-                return ChatResponse(answer=answer, citations=citations)
+                t_search_end = time.time()
+                
+                print(f"INSTRUMENTATION: cache_store.similarity_search_with_score took {t_search_end - t_emb_start:.3f}s", flush=True)
+                
+            except ResponseError as e:
+                if "Unknown Index name" in str(e):
+                    results = []
+                else:
+                    raise e
+            except Exception as e:
+                print(f"WARNING: Semantic Cache filter fallback: {e}", flush=True)
+                results = []
+
+            if results:
+                cached_doc, score = results[0]
+                similarity = 1.0 - score
+                
+                if similarity >= 0.92:
+                    print(
+                        f"INFO: CACHE HIT: User {user_id} | Doc {document_id} | "
+                        f"Query: '{query}' | Matched: '{cached_doc.page_content}' | Score: {similarity:.4f}",
+                        flush=True
+                    )
+                    answer = cached_doc.metadata.get("answer", "")
+                    raw_citations = cached_doc.metadata.get("citations", [])
+                    if isinstance(raw_citations, str):
+                        try:
+                            citations = json.loads(raw_citations)
+                        except Exception:
+                            citations = [raw_citations] if raw_citations else []
+                    elif isinstance(raw_citations, list):
+                        citations = raw_citations
+                    else:
+                        citations = []
+                    
+                    ls.set_run_metadata(cache_status="hit_l2", semantic_score=similarity)
+                    return answer, citations, [cached_doc.page_content]
+                else:
+                    print(
+                        f"INFO: CACHE MISS (low score): User {user_id} | Doc {document_id} | "
+                        f"Query: '{query}' | Best Match: '{cached_doc.page_content}' | Score: {similarity:.4f}",
+                        flush=True
+                    )
             else:
                 print(
-                    f"INFO: CACHE MISS (low score): User {current_user.id} | Doc {request.document_id} | "
-                    f"Query: '{request.query}' | Best Match: '{cached_doc.page_content}' | Score: {similarity:.4f}",
+                    f"INFO: CACHE MISS (no matches): User {user_id} | Doc {document_id} | "
+                    f"Query: '{query}'",
                     flush=True
                 )
-        else:
-            print(
-                f"INFO: CACHE MISS (no matches): User {current_user.id} | Doc {request.document_id} | "
-                f"Query: '{request.query}'",
-                flush=True
-            )
-            
-    except Exception as e:
-        print(f"WARNING: Semantic Cache lookup error (proceeding with generation): {e}", flush=True)
+                
+        except Exception as e:
+            print(f"WARNING: Semantic Cache lookup error (proceeding with generation): {e}", flush=True)
+
+    ls.set_run_metadata(cache_status="miss")
 
     # RAG setup
     vector_store = get_vector_store()
     
-    # We want to retrieve chunks specifically for this document
     retriever = vector_store.as_retriever(
         search_kwargs={
             "k": 5,
@@ -204,7 +167,7 @@ async def chat_with_document(
                 must=[
                     models.FieldCondition(
                         key="metadata.document_id",
-                        match=models.MatchValue(value=request.document_id),
+                        match=models.MatchValue(value=document_id),
                     )
                 ]
             )
@@ -214,7 +177,7 @@ async def chat_with_document(
     llm = get_llm()
     
     # 1. Retrieve raw documents
-    docs = retriever.invoke(request.query)
+    docs = retriever.invoke(query)
     
     # 2. Extract citations
     citations_list = []
@@ -254,7 +217,7 @@ async def chat_with_document(
     )
     
     from langchain_core.messages import SystemMessage, HumanMessage
-    human_content = [{"type": "text", "text": request.query}] + images_content
+    human_content = [{"type": "text", "text": query}] + images_content
     
     messages = [
         SystemMessage(content=system_prompt),
@@ -283,17 +246,50 @@ async def chat_with_document(
 
     # Update Semantic Cache
     try:
-        # We store the user's query as the page_content and the answer/document_id/citations in metadata
         cache_store.add_texts(
-            texts=[request.query],
+            texts=[query],
             metadatas=[{
-                "document_id": request.document_id,
+                "document_id": document_id,
                 "answer": answer,
                 "citations": json.dumps(citations)
             }]
         )
     except Exception as e:
         print(f"WARNING: Failed to update Semantic Cache: {e}", flush=True)
+
+    return answer, citations, [doc.page_content for doc in docs]
+
+
+@router.post("/", response_model=ChatResponse)
+async def chat_with_document(
+    request: ChatRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    # Verify document belongs to user and is ready
+    doc = await db.get(Document, uuid.UUID(request.document_id))
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    if doc.status != "ready":
+        raise HTTPException(status_code=400, detail="Document is not ready for querying.")
+    
+    # Save user query to chat history
+    user_msg = ChatHistory(
+        user_id=current_user.id,
+        document_id=doc.id,
+        message=request.query,
+        role="user"
+    )
+    db.add(user_msg)
+    await db.commit()
+
+    # Call the traceable pipeline
+    answer, citations, retrieved_contexts = await run_chat_pipeline(
+        document_id=request.document_id,
+        query=request.query,
+        user_id=str(current_user.id),
+        bypass_cache=request.bypass_cache
+    )
 
     # Save AI response to chat history
     ai_msg = ChatHistory(
@@ -305,4 +301,8 @@ async def chat_with_document(
     db.add(ai_msg)
     await db.commit()
     
-    return ChatResponse(answer=answer, citations=citations)
+    return ChatResponse(
+        answer=answer,
+        citations=citations,
+        retrieved_contexts=retrieved_contexts
+    )

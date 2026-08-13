@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     JWT_SECRET: str
     REDIS_URL: str
     LANGCHAIN_API_KEY: str
+    LANGCHAIN_TRACING_V2: str = "false"
+    LANGCHAIN_PROJECT: str = "visidoc"
     GROQ_API_KEY: str
     
     class Config:

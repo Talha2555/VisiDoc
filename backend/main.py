@@ -1,6 +1,12 @@
+import os
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 from backend.core.config import settings
+
+# Inject LangSmith environment variables programmatically on startup
+os.environ["LANGCHAIN_TRACING_V2"] = settings.LANGCHAIN_TRACING_V2
+os.environ["LANGCHAIN_API_KEY"] = settings.LANGCHAIN_API_KEY
+os.environ["LANGCHAIN_PROJECT"] = settings.LANGCHAIN_PROJECT
 from backend.api.auth import router as auth_router
 from backend.api.upload import router as upload_router
 from backend.api.chat import router as chat_router
