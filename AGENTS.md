@@ -14,7 +14,7 @@ We are building in phases (see docs/TDD.md Section 12). Only work within the cur
 unless explicitly told otherwise. Do not implement functionality from a later phase even if it
 seems convenient to add while you are in a related file.
 
-Current phase: Phase 5
+Current phase: Phase 6 (Frontend) in progress. Completed: Dashboard screen fully built and wired to real backend (JWT auth, multipart upload, live status polling via GET /api/upload/documents and GET /api/upload/status/{id}) — verified via both curl scripts and manual browser testing. Next up: Chat Interface screen (Stitch screen ID f6e02d9e67ae435c8b7e690b5a8ad6a9, "Source Viewer Active State"), followed by the Upload processing/error state screens already designed in Stitch (screen IDs a1fe438c, 78eaebba, a7fd9877).
 
 ## Tech stack - do not substitute without asking
 
