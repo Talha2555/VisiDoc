@@ -3,6 +3,7 @@ import uuid
 import logging
 import shutil
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.db.session import get_db, AsyncSessionLocal
 from backend.db.models import User, Document, ProcessingStatus
@@ -147,3 +148,66 @@ async def upload_document(
     background_tasks.add_task(process_document_background, file_path, doc_id_str)
     
     return {"message": "Upload successful. Processing started.", "document_id": doc_id_str}
+
+
+@router.get("/documents")
+async def list_documents(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """List all documents for the authenticated user, newest first."""
+    result = await db.execute(
+        select(Document)
+        .where(Document.user_id == current_user.id)
+        .order_by(Document.created_at.desc())
+    )
+    docs = result.scalars().all()
+    return [
+        {
+            "id": str(d.id),
+            "filename": d.filename,
+            "status": d.status,
+            "created_at": d.created_at.isoformat() if d.created_at else None,
+        }
+        for d in docs
+    ]
+
+
+@router.get("/status/{document_id}")
+async def get_document_status(
+    document_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Get the current processing status and step logs for a document."""
+    try:
+        doc_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format")
+
+    doc = await db.get(Document, doc_uuid)
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    result = await db.execute(
+        select(ProcessingStatus)
+        .where(ProcessingStatus.document_id == doc_uuid)
+        .order_by(ProcessingStatus.updated_at.asc())
+    )
+    logs = result.scalars().all()
+
+    return {
+        "document_id": str(doc.id),
+        "filename": doc.filename,
+        "status": doc.status,
+        "created_at": doc.created_at.isoformat() if doc.created_at else None,
+        "steps": [
+            {
+                "step": log.step,
+                "status": log.status,
+                "details": log.details,
+                "updated_at": log.updated_at.isoformat() if log.updated_at else None,
+            }
+            for log in logs
+        ],
+    }
