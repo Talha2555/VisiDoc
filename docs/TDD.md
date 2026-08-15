@@ -163,9 +163,7 @@ Features include conversation history, streaming responses, citation support, so
 
 ### Backend
 - Core: Python, FastAPI, Pydantic, SQLAlchemy.
-- AI Framework: LangChain (Document Loaders, Multi-Vector Retriever, Chains, Memory).
-- Models: `gemini-3.5-flash` (Note: confirmed strict 20 req/day free tier limit), `models/embedding-001` (Embeddings).
-- Document Processing: PyMuPDF, pdfplumber, Pytesseract.
+- Models: `gemini-3.1-flash-lite` (pinned unified LLM across chat, vision summaries, and Ragas evaluation; free-tier limit confirmed at 500 requests/day and 15 RPM, providing 25x quota headroom over standard Flash's 20 RPD cap; note: Lite tier has slightly reduced fine-grained visual reasoning compared to full Flash/Pro), `gemini-embedding-2-preview` (Embeddings).
 - Media Processing: Whisper (via Groq API for fast transcription), OpenCV, FFmpeg.
 
 ### Infrastructure & Data
@@ -347,6 +345,8 @@ These were identified during design review and should be resolved before or duri
 | 7 | Video pipeline failure handling | Phase 4 | Define behavior when key-frame extraction fails (e.g., fall back to audio-only indexing) across the six-stage video pipeline. |
 | 8 | Upload security hardening | Phase 1/2 | Beyond extension checks: magic-byte/file-signature validation, size limits, and sandboxed processing for untrusted PDF/video/audio uploads. |
 | 9 | Observability SLOs | Phase 5 | Define concrete thresholds: minimum Ragas retrieval-accuracy score, target latency percentile, and alerting triggers — "ensure observability" is not actionable without these. |
+| 10 | Retrieval Ambiguity | Phase 3/5 | Generic queries (e.g., "the diagram") may retrieve an unintended image summary when multiple figures exist (re-ranking deferred per item 6). |
+| 11 | Vision Summary Granularity | Phase 3/5 | Vision-generated image/frame summaries can be imprecise on fine visual detail (e.g. exact counts), which propagates to retrieval and generation even when the final LLM call itself works correctly. |
 
 ---
 
@@ -365,6 +365,6 @@ The project will be considered successful if it passes objective evaluation fram
 ## 15. Implementation Notes
 
 - **Caching Architecture (Phase 5):** The Semantic Cache is split into an L1 Exact Cache (Redis string exact-match) and an L2 Semantic Cache (Redis vector similarity). This guarantees sub-50ms response times for byte-identical repeated queries by entirely bypassing the 5-7s latency of the Gemini Embedding API.
-- **Quota Constraints:** We hit a strict 20 req/day quota limit on `gemini-3.5-flash` during Phase 5 testing (metric: `generate_content_free_tier_requests`). The earlier assumption of 1,500 req/day does not apply to this specific model.
+- **Quota Constraints & Model Pinning:** We pinned LLM usage across the project to `gemini-3.1-flash-lite` (with `gemini-embedding-2-preview` for embeddings). This model provides 500 requests/day free tier quota and 15 RPM, avoiding the severe 20 requests/day cap observed on standard Flash (`gemini-3.5-flash` / `gemini-3.7-flash`). Pinning the version guarantees consistent token formatting and avoids unannounced behavior shifts from "latest" aliases.
 - **Redis Integration:** LangChain's `RedisSemanticCache` abstraction was swapped out for the lower-level `langchain_community.vectorstores.Redis` to enable explicit `@document_id:{id}` metadata filtering, preventing index bloat and ensuring strict document isolation.
 - **Cache Latency Tiers:** L2 semantic cache hits take ~1.3s due to the embedding API call overhead (`gemini-embedding-2-preview` network call), while L1 exact-match hits achieve the sub-1s target (typically <100ms) from Section 14. This is expected caching-tier behavior, not a shortfall.

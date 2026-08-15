@@ -28,9 +28,9 @@ def process_image_with_vision(image_bytes: bytes, mime_type: str = "image/png") 
             ]
         )
         
-        # Using gemini-3.6-flash as it is inherently multimodal and available
+        # Using gemini-3.1-flash-lite as the pinned multimodal model
         llm = ChatGoogleGenerativeAI(
-            model="gemini-3.6-flash",
+            model="gemini-3.1-flash-lite",
             google_api_key=settings.GEMINI_API_KEY
         )
         

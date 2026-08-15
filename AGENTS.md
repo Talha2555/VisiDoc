@@ -20,7 +20,7 @@ Current phase: Phase 5
 
 - Backend: Python, FastAPI, Pydantic, SQLAlchemy
 - AI framework: LangChain
-- Models: Gemini 3.5 Flash, Gemini Vision, Gemini Embeddings (NOTE: gemini-2.5-flash is deprecated/returns 404; gemini-3.5-flash actually has a strict confirmed 20 req/day free tier quota limit, correcting the earlier assumption of 1,500/day. Use with caution or verify quota before continuing).
+- Models: gemini-3.1-flash-lite (pinned unified LLM across chat, vision summaries, and Ragas evaluation; free tier limit confirmed at 500 requests/day and 15 RPM, providing 25x headroom over standard Flash tier's 20 RPD cap; note: Lite tier has slightly reduced fine-grained visual reasoning compared to full Flash/Pro), gemini-embedding-2-preview (Embeddings).
 - Document processing: PyMuPDF, pdfplumber, Pytesseract
 - Media processing: Whisper, OpenCV, FFmpeg
 - Vector DB: Qdrant
@@ -77,6 +77,7 @@ to take rather than picking one silently:
 8. Upload security hardening (magic-byte validation, size limits, sandboxing)
 9. Observability SLO thresholds (Ragas score minimum, latency percentile, alerting)
 10. Retrieval ambiguity: generic queries (e.g., "the diagram") may retrieve an unintended image summary when multiple figures exist (re-ranking deferred per item 6).
+11. Vision summary granularity: Vision-generated image/frame summaries can be imprecise on fine visual detail (e.g. exact counts), which propagates to retrieval and generation even when the final LLM call itself works correctly.
 
 ## Things not to do
 
