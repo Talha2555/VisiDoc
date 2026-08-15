@@ -180,9 +180,14 @@ def run_evaluation(pdf_info: dict, video_info: dict):
     print("\n--- INITIALIZING RAGAS EVALUATION MODELS ---")
     from langchain_core.rate_limiters import InMemoryRateLimiter
     
-    rate_limiter = InMemoryRateLimiter(requests_per_second=0.5)
+    # 0.25 requests per second = max 1 request every 4 seconds, smoothing bursts
+    rate_limiter = InMemoryRateLimiter(
+        requests_per_second=0.25,
+        check_every_n_seconds=0.1,
+        max_bucket_size=1
+    )
     evaluator_llm = ChatGoogleGenerativeAI(
-        model="gemini-3.6-flash", 
+        model="gemini-3.1-flash-lite", 
         google_api_key=settings.GEMINI_API_KEY,
         temperature=0.0,
         rate_limiter=rate_limiter
@@ -197,9 +202,7 @@ def run_evaluation(pdf_info: dict, video_info: dict):
 
     # Attach models to metrics
     faithfulness.llm = ragas_llm
-    
     context_recall.llm = ragas_llm
-    
     context_precision.llm = ragas_llm
 
     metrics = [faithfulness, context_recall, context_precision]
@@ -207,12 +210,46 @@ def run_evaluation(pdf_info: dict, video_info: dict):
     from ragas.run_config import RunConfig
     run_config = RunConfig(timeout=600, max_workers=1, max_retries=10, max_wait=60)
 
-    # 5. Run Ragas evaluations sample-by-sample (Rate Limiting)
+    # Helper function for incremental writing
+    os.makedirs("data", exist_ok=True)
+    report_path = "data/ragas_eval_results.json"
+
+    def write_incremental_report(current_sample_scores, total_count):
+        summary = {
+            "faithfulness": 0.0,
+            "context_recall": 0.0,
+            "context_precision": 0.0
+        }
+        valid_samples = 0
+        for item in current_sample_scores:
+            if "scores" in item:
+                valid_samples += 1
+                for k in summary:
+                    summary[k] += item["scores"][k]
+        if valid_samples > 0:
+            for k in summary:
+                summary[k] /= valid_samples
+
+        report_data = {
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "completed_samples": len(current_sample_scores),
+            "total_samples": total_count,
+            "status": "completed" if len(current_sample_scores) == total_count else "in_progress",
+            "summary": summary,
+            "results": current_sample_scores
+        }
+        with open(report_path, "w", encoding="utf-8") as f:
+            json.dump(report_data, f, indent=2)
+        print(f"-> Incremental checkpoint saved to {report_path} ({len(current_sample_scores)}/{total_count} samples)")
+
+    # 5. Run Ragas evaluations sample-by-sample (Rate Limiting + Incremental Persistence)
     print("\n--- RUNNING RAGAS METRICS ---")
     sample_scores = []
     
     for i in range(len(questions)):
-        print(f"\nEvaluating sample {i+1}/{len(questions)}...")
+        print(f"\n==================================================")
+        print(f"Evaluating sample {i+1}/{len(questions)}: {questions[i]}")
+        print(f"==================================================")
         
         # Prepare a dataset of 1 sample
         single_dict = {
@@ -232,6 +269,7 @@ def run_evaluation(pdf_info: dict, video_info: dict):
             # Convert EvaluationResult to pandas DataFrame to safely read scores
             df = res.to_pandas()
             scores_dict = {
+                "sample_index": i + 1,
                 "question": questions[i],
                 "answer": answers[i],
                 "contexts": contexts[i],
@@ -247,6 +285,7 @@ def run_evaluation(pdf_info: dict, video_info: dict):
         except Exception as e:
             print(f"Error evaluating sample {i+1}: {e}")
             sample_scores.append({
+                "sample_index": i + 1,
                 "question": questions[i],
                 "answer": answers[i],
                 "contexts": contexts[i],
@@ -254,42 +293,22 @@ def run_evaluation(pdf_info: dict, video_info: dict):
                 "error": str(e)
             })
             
-        # Rate-limiting delay of 5 seconds between sample evaluations
-        print("Sleeping 5 seconds to avoid Gemini rate limits...")
-        time.sleep(5)
+        # Incremental write immediately after every sample completes
+        write_incremental_report(sample_scores, len(questions))
 
-    # 6. Compile summary scores
-    summary = {
-        "faithfulness": 0.0,
-        "context_recall": 0.0,
-        "context_precision": 0.0
-    }
-    valid_samples = 0
-    
-    for item in sample_scores:
-        if "scores" in item:
-            valid_samples += 1
-            for k in summary:
-                summary[k] += item["scores"][k]
-                
-    if valid_samples > 0:
-        for k in summary:
-            summary[k] /= valid_samples
-            
-    print("\n--- EVALUATION SUMMARY ---")
-    print(json.dumps(summary, indent=2))
-    
-    # 7. Save report to JSON file
-    os.makedirs("data", exist_ok=True)
-    report_path = "data/ragas_eval_results.json"
-    report = {
-        "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "summary": summary,
-        "results": sample_scores
-    }
-    with open(report_path, "w", encoding="utf-8") as f:
-        json.dump(report, f, indent=2)
-    print(f"\nEvaluation results successfully saved to: {report_path}")
+        # Rate-limiting delay between sample evaluations
+        if i + 1 < len(questions):
+            print("Sleeping 5 seconds before next sample to avoid rate limits...")
+            time.sleep(5)
+
+    # 6. Final summary print
+    print("\n==================================================")
+    print("--- FINAL EVALUATION COMPLETE ---")
+    print("==================================================")
+    with open(report_path, "r", encoding="utf-8") as f:
+        final_report = json.load(f)
+    print(json.dumps(final_report["summary"], indent=2))
+    print(f"\nFinal report saved to: {report_path}")
 
 if __name__ == "__main__":
     # Run postgres lookup in a temporary event loop
