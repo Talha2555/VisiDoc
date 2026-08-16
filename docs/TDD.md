@@ -347,6 +347,7 @@ These were identified during design review and should be resolved before or duri
 | 9 | Observability SLOs | Phase 5 | Define concrete thresholds: minimum Ragas retrieval-accuracy score, target latency percentile, and alerting triggers — "ensure observability" is not actionable without these. |
 | 10 | Retrieval Ambiguity | Phase 3/5 | Generic queries (e.g., "the diagram") may retrieve an unintended image summary when multiple figures exist (re-ranking deferred per item 6). |
 | 11 | Vision Summary Granularity | Phase 3/5 | Vision-generated image/frame summaries can be imprecise on fine visual detail (e.g. exact counts), which propagates to retrieval and generation even when the final LLM call itself works correctly. |
+| 12 | Embedding Rate Limits on Ingestion | Phase 2/6 | Real-world large financial filings (e.g. 40-80+ page SEC 10-Q/10-K reports producing 100+ chunks) hit Gemini free-tier embedding rate limits (100 req/min). Mitigated via chunk batching (size 25), inter-batch throttle delays, and tenacity exponential backoff on 429 / RESOURCE_EXHAUSTED errors. |
 
 ---
 
@@ -366,5 +367,7 @@ The project will be considered successful if it passes objective evaluation fram
 
 - **Caching Architecture (Phase 5):** The Semantic Cache is split into an L1 Exact Cache (Redis string exact-match) and an L2 Semantic Cache (Redis vector similarity). This guarantees sub-50ms response times for byte-identical repeated queries by entirely bypassing the 5-7s latency of the Gemini Embedding API.
 - **Quota Constraints & Model Pinning:** We pinned LLM usage across the project to `gemini-3.1-flash-lite` (with `gemini-embedding-2-preview` for embeddings). This model provides 500 requests/day free tier quota and 15 RPM, avoiding the severe 20 requests/day cap observed on standard Flash (`gemini-3.5-flash` / `gemini-3.7-flash`). Pinning the version guarantees consistent token formatting and avoids unannounced behavior shifts from "latest" aliases.
+- **Ingestion Embedding Rate Limits:** When ingesting large documents (e.g. dense financial reports like 10-Qs with 50-100+ pages), embedding generations produce bursts that exceed the Gemini free-tier 100 requests/min rate limit (`EmbedContentRequestsPerMinutePerUserPerProjectPerModel-FreeTier`). The pipeline batches document embeddings into chunks of 25 with a 1-second inter-batch delay and applies `tenacity` exponential retry (`wait_exponential(multiplier=2, min=5, max=60)` for up to 6 attempts) to gracefully handle transient quota bumps without failing the document.
 - **Redis Integration:** LangChain's `RedisSemanticCache` abstraction was swapped out for the lower-level `langchain_community.vectorstores.Redis` to enable explicit `@document_id:{id}` metadata filtering, preventing index bloat and ensuring strict document isolation.
 - **Cache Latency Tiers:** L2 semantic cache hits take ~1.3s due to the embedding API call overhead (`gemini-embedding-2-preview` network call), while L1 exact-match hits achieve the sub-1s target (typically <100ms) from Section 14. This is expected caching-tier behavior, not a shortfall.
+

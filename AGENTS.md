@@ -78,6 +78,8 @@ to take rather than picking one silently:
 9. Observability SLO thresholds (Ragas score minimum, latency percentile, alerting)
 10. Retrieval ambiguity: generic queries (e.g., "the diagram") may retrieve an unintended image summary when multiple figures exist (re-ranking deferred per item 6).
 11. Vision summary granularity: Vision-generated image/frame summaries can be imprecise on fine visual detail (e.g. exact counts), which propagates to retrieval and generation even when the final LLM call itself works correctly.
+12. Embedding rate limits on large document ingestion: Real-world large financial filings (e.g. 40-80+ page 10-Q/10-K reports producing 100+ chunks) hit Gemini free-tier embedding rate limits (100 req/min). Handled via chunk batching (size 25), inter-batch throttling, and tenacity exponential backoff on 429 / RESOURCE_EXHAUSTED errors.
+
 
 ## Things not to do
 
