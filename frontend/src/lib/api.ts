@@ -28,6 +28,28 @@ export interface UserProfile {
   is_active: boolean;
 }
 
+export interface ChatRequest {
+  document_id: string;
+  query: string;
+  bypass_cache?: boolean;
+}
+
+export interface ChatResponse {
+  answer: string;
+  citations: string[];
+  retrieved_contexts: string[];
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "ai";
+  content: string;
+  citations?: string[];
+  retrieved_contexts?: string[];
+  timestamp: string;
+  isError?: boolean;
+}
+
 class ApiClient {
   private getHeaders(contentType: string | null = "application/json"): HeadersInit {
     const headers: Record<string, string> = {};
@@ -98,6 +120,8 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
+      if (res.status === 401) throw new Error("Session expired. Please log in again.");
+      if (res.status === 404) throw new Error("Document not found.");
       throw new Error("Failed to fetch document status");
     }
     return res.json();
@@ -124,6 +148,48 @@ class ApiClient {
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: "Upload failed" }));
       throw new Error(err.detail || "Upload error");
+    }
+    return res.json();
+  }
+
+  async sendMessage(documentId: string, query: string, bypassCache: boolean = false): Promise<ChatResponse> {
+    const res = await fetch(`${API_BASE_URL}/api/chat/`, {
+      method: "POST",
+      headers: this.getHeaders(),
+      body: JSON.stringify({
+        document_id: documentId,
+        query: query,
+        bypass_cache: bypassCache,
+      }),
+    });
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        throw new Error("Session expired. Please log in again.");
+      }
+      if (res.status === 404) {
+        throw new Error("Document not found or you do not have permission to access it.");
+      }
+      if (res.status === 400) {
+        const err = await res.json().catch(() => ({ detail: "Document is not ready for querying." }));
+        throw new Error(err.detail || "Document is not ready for querying.");
+      }
+      const err = await res.json().catch(() => ({ detail: "Failed to generate answer" }));
+      throw new Error(err.detail || `Server error (${res.status}): Failed to generate answer.`);
+    }
+
+    return res.json();
+  }
+
+  async retryDocumentProcessing(documentId: string): Promise<{ message: string; document_id: string; status: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/upload/retry/${documentId}`, {
+      method: "POST",
+      headers: this.getHeaders(),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to retry processing" }));
+      throw new Error(err.detail || "Failed to retry document processing.");
     }
     return res.json();
   }
