@@ -2,6 +2,7 @@ import os
 import uuid
 import logging
 import shutil
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,7 +45,7 @@ async def process_document_background(file_path: str, document_id: str):
             if file_path.lower().endswith(".pdf"):
                 # Step 1: Extraction
                 await update_status(db, document_id, "pdf_extraction", "in_progress")
-                extracted_blocks = extract_text_from_pdf(file_path)
+                extracted_blocks = await asyncio.to_thread(extract_text_from_pdf, file_path)
                 await update_status(db, document_id, "pdf_extraction", "complete")
                 
                 processed_blocks = []
@@ -83,19 +84,21 @@ async def process_document_background(file_path: str, document_id: str):
                 
                 # Step 2: Chunking
                 await update_status(db, document_id, "chunking", "in_progress")
-                chunks.extend(chunk_text_blocks(processed_blocks, document_id))
+                text_chunks = await asyncio.to_thread(chunk_text_blocks, processed_blocks, document_id)
+                chunks.extend(text_chunks)
                 await update_status(db, document_id, "chunking", "complete")
                 
             elif file_path.lower().endswith((".mp3", ".wav")):
                 from backend.pipelines.audio_pipeline import process_audio
                 await update_status(db, document_id, "audio_extraction", "in_progress")
-                chunks.extend(process_audio(file_path, document_id))
+                audio_chunks = await asyncio.to_thread(process_audio, file_path, document_id)
+                chunks.extend(audio_chunks)
                 await update_status(db, document_id, "audio_extraction", "complete")
                 
             elif file_path.lower().endswith(".mp4"):
                 from backend.pipelines.video_pipeline import process_video
                 await update_status(db, document_id, "video_processing", "in_progress")
-                video_chunks, errors = process_video(file_path, document_id)
+                video_chunks, errors = await asyncio.to_thread(process_video, file_path, document_id)
                 chunks.extend(video_chunks)
                 status_msg = "complete_with_errors" if errors else "complete"
                 details = "; ".join(errors) if errors else None
@@ -103,7 +106,7 @@ async def process_document_background(file_path: str, document_id: str):
             
             # Step 3: Embed & Store
             await update_status(db, document_id, "vector_storage", "in_progress")
-            store_chunks_in_qdrant(chunks)
+            await asyncio.to_thread(store_chunks_in_qdrant, chunks)
             await update_status(db, document_id, "vector_storage", "complete")
             
             doc = await db.get(Document, uuid.UUID(document_id))
@@ -211,3 +214,34 @@ async def get_document_status(
             for log in logs
         ],
     }
+
+
+@router.post("/retry/{document_id}")
+async def retry_document_processing(
+    document_id: str,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """Retry ingestion and processing for a failed document."""
+    try:
+        doc_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format")
+
+    doc = await db.get(Document, doc_uuid)
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    ext = os.path.splitext(doc.filename)[1].lower()
+    file_path = os.path.join(UPLOAD_DIR, f"{document_id}{ext}")
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="Original uploaded file not found on disk. Please re-upload.")
+
+    doc.status = "processing"
+    await db.commit()
+
+    background_tasks.add_task(process_document_background, file_path, document_id)
+
+    return {"message": "Retry processing initiated.", "document_id": document_id, "status": "processing"}
+
