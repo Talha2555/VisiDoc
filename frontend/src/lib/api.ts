@@ -193,6 +193,20 @@ class ApiClient {
     }
     return res.json();
   }
+
+  async deleteDocument(documentId: string): Promise<{ message: string; document_id: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/upload/documents/${documentId}`, {
+      method: "DELETE",
+      headers: this.getHeaders(),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to delete document" }));
+      throw new Error(err.detail || "Failed to delete document.");
+    }
+    return res.json();
+  }
 }
+
 
 export const api = new ApiClient();

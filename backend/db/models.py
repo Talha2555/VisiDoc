@@ -28,15 +28,25 @@ class Document(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
     
     owner = relationship("User", back_populates="documents")
-    processing_logs = relationship("ProcessingStatus", back_populates="document")
-    chats = relationship("ChatHistory", back_populates="document")
+    processing_logs = relationship(
+        "ProcessingStatus",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    chats = relationship(
+        "ChatHistory",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
 class ChatHistory(Base):
     __tablename__ = "chat_history"
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
-    document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id"), nullable=False)
+    document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
     message = Column(Text, nullable=False)
     role = Column(String, nullable=False) # 'user' or 'ai'
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -48,10 +58,11 @@ class ProcessingStatus(Base):
     __tablename__ = "processing_status"
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id"), nullable=False)
+    document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
     step = Column(String, nullable=False) # e.g., 'pdf_extraction'
     status = Column(String, nullable=False) # e.g., 'complete', 'failed', 'in_progress'
     details = Column(Text, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     document = relationship("Document", back_populates="processing_logs")
+

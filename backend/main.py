@@ -11,6 +11,7 @@ os.environ["LANGCHAIN_PROJECT"] = settings.LANGCHAIN_PROJECT
 from backend.api.auth import router as auth_router
 from backend.api.upload import router as upload_router
 from backend.api.chat import router as chat_router
+from sqlalchemy import text
 from backend.db.session import engine
 from backend.db.models import Base
 
@@ -18,7 +19,32 @@ from backend.db.models import Base
 async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Explicitly align existing PostgreSQL foreign key constraints to ON DELETE CASCADE
+        migration_sql = """
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.table_constraints 
+                WHERE constraint_name = 'chat_history_document_id_fkey' AND table_name = 'chat_history'
+            ) THEN
+                ALTER TABLE chat_history DROP CONSTRAINT chat_history_document_id_fkey;
+                ALTER TABLE chat_history ADD CONSTRAINT chat_history_document_id_fkey 
+                    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE;
+            END IF;
+
+            IF EXISTS (
+                SELECT 1 FROM information_schema.table_constraints 
+                WHERE constraint_name = 'processing_status_document_id_fkey' AND table_name = 'processing_status'
+            ) THEN
+                ALTER TABLE processing_status DROP CONSTRAINT processing_status_document_id_fkey;
+                ALTER TABLE processing_status ADD CONSTRAINT processing_status_document_id_fkey 
+                    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE;
+            END IF;
+        END $$;
+        """
+        await conn.execute(text(migration_sql))
     yield
+
 
 app = FastAPI(title="VisiDoc API", lifespan=lifespan)
 

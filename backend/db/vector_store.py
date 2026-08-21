@@ -107,3 +107,67 @@ def get_vector_store() -> QdrantVectorStore:
         collection_name=COLLECTION_NAME,
         embedding=embeddings
     )
+
+def get_document_image_ids(document_id: str) -> List[dict]:
+    """Find all image/frame docstore references for a given document in Qdrant."""
+    from qdrant_client.http import models as qmodels
+    client = get_qdrant_client()
+    if not client.collection_exists(COLLECTION_NAME):
+        return []
+    
+    image_files = []
+    try:
+        offset = None
+        while True:
+            records, next_offset = client.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=qmodels.Filter(
+                    must=[
+                        qmodels.FieldCondition(
+                            key="metadata.document_id",
+                            match=qmodels.MatchValue(value=document_id)
+                        )
+                    ]
+                ),
+                limit=100,
+                with_payload=True,
+                offset=offset,
+            )
+            for rec in records:
+                payload = rec.payload or {}
+                meta = payload.get("metadata", {})
+                image_id = meta.get("image_id")
+                ext = meta.get("ext", "png")
+                if image_id:
+                    image_files.append({"image_id": image_id, "ext": ext})
+            if next_offset is None:
+                break
+            offset = next_offset
+    except Exception as e:
+        logger.warning(f"Error querying image_ids from Qdrant for document {document_id}: {e}")
+    return image_files
+
+def delete_document_chunks(document_id: str):
+    """Deletes all vector chunks belonging to a document_id from Qdrant."""
+    from qdrant_client.http import models as qmodels
+    client = get_qdrant_client()
+    if not client.collection_exists(COLLECTION_NAME):
+        return
+    try:
+        client.delete(
+            collection_name=COLLECTION_NAME,
+            points_selector=qmodels.FilterSelector(
+                filter=qmodels.Filter(
+                    must=[
+                        qmodels.FieldCondition(
+                            key="metadata.document_id",
+                            match=qmodels.MatchValue(value=document_id)
+                        )
+                    ]
+                )
+            )
+        )
+        logger.info(f"Deleted vector chunks for document {document_id} from Qdrant.")
+    except Exception as e:
+        logger.warning(f"Error deleting chunks from Qdrant for document {document_id}: {e}")
+

@@ -4,14 +4,17 @@ import logging
 import shutil
 import asyncio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.db.session import get_db, AsyncSessionLocal
-from backend.db.models import User, Document, ProcessingStatus
+from backend.db.models import User, Document, ProcessingStatus, ChatHistory
 from backend.api.auth import get_current_user
 from backend.pipelines.pdf_extractor import extract_text_from_pdf
 from backend.pipelines.chunking import chunk_text_blocks
-from backend.db.vector_store import store_chunks_in_qdrant
+from backend.db.vector_store import store_chunks_in_qdrant, get_document_image_ids, delete_document_chunks
+from backend.core.config import settings
+import redis.asyncio as redis_async
+
 
 from langchain_core.documents import Document as LangchainDocument
 from backend.pipelines.image_classifier import classify_image
@@ -244,4 +247,97 @@ async def retry_document_processing(
     background_tasks.add_task(process_document_background, file_path, document_id)
 
     return {"message": "Retry processing initiated.", "document_id": document_id, "status": "processing"}
+
+
+@router.delete("/documents/{document_id}")
+@router.delete("/{document_id}")
+async def delete_document(
+    document_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Idempotent deletion of a document and all related resources:
+    1. Verify user ownership of the document.
+    2. Collect linked docstore image IDs from Qdrant metadata.
+    3. Primary: Delete PostgreSQL rows (processing_status, chat_history, document) & commit.
+    4. Post-commit cleanup: Qdrant chunks, docstore images, upload file, Redis L1/L2 caches.
+    """
+    try:
+        doc_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format")
+
+    doc = await db.get(Document, doc_uuid)
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    filename = doc.filename
+
+    # Step 1: Read associated image IDs from Qdrant before DB deletion
+    image_refs = await asyncio.to_thread(get_document_image_ids, document_id)
+
+    # Step 2: Delete from Database (Explicit dual-layer transaction + commit)
+    await db.execute(delete(ProcessingStatus).where(ProcessingStatus.document_id == doc_uuid))
+    await db.execute(delete(ChatHistory).where(ChatHistory.document_id == doc_uuid))
+    await db.execute(delete(Document).where(Document.id == doc_uuid))
+    await db.commit()
+
+    # Step 3: Delete Qdrant vectors
+    await asyncio.to_thread(delete_document_chunks, document_id)
+
+    # Step 4: Remove local files
+    # 4a. Raw upload file
+    for ext in [".pdf", ".mp3", ".wav", ".mp4", os.path.splitext(filename)[1].lower()]:
+        upload_path = os.path.join(UPLOAD_DIR, f"{document_id}{ext}")
+        if os.path.exists(upload_path):
+            try:
+                os.remove(upload_path)
+            except Exception as e:
+                logger.warning(f"Failed to remove upload file {upload_path}: {e}")
+
+    # 4b. Extracted docstore images
+    for img in image_refs:
+        img_id = img.get("image_id")
+        img_ext = img.get("ext", "png")
+        if img_id:
+            img_path = os.path.join(DOCSTORE_DIR, f"{img_id}.{img_ext}")
+            if os.path.exists(img_path):
+                try:
+                    os.remove(img_path)
+                except Exception as e:
+                    logger.warning(f"Failed to remove docstore image {img_path}: {e}")
+
+    # Step 5: Evict Redis Caches (L1 Exact + L2 Semantic)
+    try:
+        redis_client = redis_async.from_url(settings.REDIS_URL)
+        
+        # 5a. L1 Exact Cache keys
+        cursor = 0
+        while True:
+            cursor, keys = await redis_client.scan(cursor=cursor, match=f"exact_cache:{document_id}:*", count=100)
+            if keys:
+                await redis_client.delete(*keys)
+            if cursor == 0:
+                break
+                
+        # 5b. L2 Semantic Cache index docs
+        try:
+            search_res = await redis_client.execute_command("FT.SEARCH", "semantic_cache", f'@document_id:{{"{document_id}"}}', "NOCONTENT")
+            if search_res and len(search_res) > 1:
+                semantic_keys = [k.decode('utf-8') if isinstance(k, bytes) else k for k in search_res[1:]]
+                if semantic_keys:
+                    await redis_client.delete(*semantic_keys)
+        except Exception as e:
+            logger.debug(f"Redis RediSearch cleanup note: {e}")
+
+        await redis_client.aclose()
+    except Exception as e:
+        logger.warning(f"Redis cache cleanup error for document {document_id}: {e}")
+
+    return {
+        "message": "Document and all associated indices successfully deleted.",
+        "document_id": document_id
+    }
+
 

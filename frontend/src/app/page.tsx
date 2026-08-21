@@ -18,6 +18,8 @@ import {
   Clock,
   Loader2,
   FolderOpen,
+  Trash2,
+  X,
 } from "lucide-react";
 
 export default function DashboardPage() {
@@ -28,6 +30,9 @@ export default function DashboardPage() {
   const [uploadingType, setUploadingType] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
+  const [docToDelete, setDocToDelete] = useState<DocumentItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
 
   const fileInputRefPdf = useRef<HTMLInputElement>(null);
   const fileInputRefAudio = useRef<HTMLInputElement>(null);
@@ -88,6 +93,26 @@ export default function DashboardPage() {
     }
   };
 
+  const handleDeleteConfirmed = async () => {
+    if (!docToDelete) return;
+    setIsDeleting(true);
+    try {
+      await api.deleteDocument(docToDelete.id);
+      setUploadSuccess(`"${docToDelete.filename}" and all associated vectors were successfully deleted.`);
+      setDocToDelete(null);
+      await fetchDocuments();
+      setTimeout(() => setUploadSuccess(null), 5000);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setUploadError(err.message);
+      } else {
+        setUploadError("Failed to delete document.");
+      }
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const onFileInputChange = (
     e: React.ChangeEvent<HTMLInputElement>,
     modalityType: string
@@ -99,6 +124,7 @@ export default function DashboardPage() {
     // reset input value so re-uploading same file name triggers onChange
     e.target.value = "";
   };
+
 
   if (authLoading) {
     return (
@@ -492,24 +518,35 @@ export default function DashboardPage() {
                       </td>
 
                       <td className="py-4 px-6 text-right whitespace-nowrap">
-                        {doc.status === "ready" ? (
+                        <div className="flex items-center justify-end space-x-2">
+                          {doc.status === "ready" && (
+                            <button
+                              onClick={() => router.push(`/chat/${doc.id}`)}
+                              className="inline-flex items-center px-3 py-1.5 bg-[#0F766E] hover:bg-[#09534E] text-white text-xs font-medium rounded transition-colors shadow-xs cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
+                              Chat
+                            </button>
+                          )}
+                          {doc.status === "failed" && (
+                            <span className="text-xs font-mono text-red-600 italic mr-1">
+                              Failed
+                            </span>
+                          )}
+                          {doc.status !== "ready" && doc.status !== "failed" && (
+                            <span className="inline-flex items-center text-xs font-mono text-[#0F766E] font-medium mr-1">
+                              <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                              Ingesting...
+                            </span>
+                          )}
                           <button
-                            onClick={() => router.push(`/chat/${doc.id}`)}
-                            className="inline-flex items-center px-3.5 py-1.5 bg-[#0F766E] hover:bg-[#09534E] text-white text-xs font-medium rounded transition-colors shadow-xs cursor-pointer"
+                            onClick={() => setDocToDelete(doc)}
+                            title="Delete document and remove all vectors"
+                            className="p-1.5 text-[#8E9BAE] hover:text-red-600 hover:bg-red-50 rounded border border-transparent hover:border-red-200 transition-colors cursor-pointer"
                           >
-                            <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
-                            Chat
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        ) : doc.status === "failed" ? (
-                          <span className="text-xs font-mono text-red-600 italic">
-                            Processing Failed
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center text-xs font-mono text-[#0F766E] font-medium">
-                            <Loader2 className="w-3 h-3 mr-1 animate-spin" />
-                            Ingesting...
-                          </span>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -520,6 +557,67 @@ export default function DashboardPage() {
         </div>
       </main>
 
+      {/* Delete Confirmation Modal */}
+      {docToDelete && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-150">
+          <div className="bg-white border border-[#D9DEE7] rounded-md max-w-md w-full p-6 shadow-xl flex flex-col">
+            <div className="flex items-start justify-between mb-4">
+              <div className="flex items-center space-x-2 text-red-600">
+                <AlertCircle className="w-5 h-5" />
+                <h3 className="font-serif font-semibold text-lg text-[#1F2A44]">
+                  Confirm Document Deletion
+                </h3>
+              </div>
+              <button
+                onClick={() => !isDeleting && setDocToDelete(null)}
+                disabled={isDeleting}
+                className="text-[#8E9BAE] hover:text-[#1F2A44] transition-colors p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#57657E] leading-relaxed mb-4">
+              Are you sure you want to permanently delete{" "}
+              <strong className="text-[#1F2A44] font-medium">&ldquo;{docToDelete.filename}&rdquo;</strong>?
+            </p>
+
+            <div className="bg-[#FAF4EB] border border-[#B8862E]/30 rounded p-3 mb-6 text-[11px] font-mono text-[#875B15] leading-normal">
+              This action will permanently wipe the raw file, its Qdrant vector index chunks, docstore figures, L1/L2 caches, and all associated chat logs.
+            </div>
+
+            <div className="flex items-center justify-end space-x-3">
+              <button
+                type="button"
+                onClick={() => setDocToDelete(null)}
+                disabled={isDeleting}
+                className="px-3.5 py-1.5 rounded border border-[#D9DEE7] text-xs font-medium text-[#57657E] hover:bg-[#F5F6F8] transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteConfirmed}
+                disabled={isDeleting}
+                className="inline-flex items-center px-4 py-1.5 bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white text-xs font-medium rounded transition-colors shadow-xs cursor-pointer"
+              >
+                {isDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                    Delete Document
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Archival Footer */}
       <footer className="border-t border-[#D9DEE7] bg-white py-4 px-6 mt-auto text-center text-xs font-mono text-[#57657E]">
         VisiDoc • Powered by Google Gemini & Multi-Vector Multimodal RAG Pipeline
@@ -527,3 +625,4 @@ export default function DashboardPage() {
     </div>
   );
 }
+
