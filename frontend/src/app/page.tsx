@@ -20,6 +20,7 @@ import {
   FolderOpen,
   Trash2,
   X,
+  RotateCw,
 } from "lucide-react";
 
 export default function DashboardPage() {
@@ -32,6 +33,8 @@ export default function DashboardPage() {
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const [docToDelete, setDocToDelete] = useState<DocumentItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [retryingDocId, setRetryingDocId] = useState<string | null>(null);
+
 
 
   const fileInputRefPdf = useRef<HTMLInputElement>(null);
@@ -40,6 +43,7 @@ export default function DashboardPage() {
 
   // Fetch document catalog
   const fetchDocuments = useCallback(async () => {
+    setLoadingDocs(true);
     try {
       const list = await api.listDocuments();
       setDocuments(list);
@@ -70,6 +74,25 @@ export default function DashboardPage() {
 
     return () => clearInterval(interval);
   }, [documents, fetchDocuments]);
+
+  const handleRetryDocument = async (documentId: string) => {
+    setRetryingDocId(documentId);
+    setUploadError(null);
+    try {
+      await api.retryDocumentProcessing(documentId);
+      setUploadSuccess("Re-initiated document ingestion and vectorization.");
+      await fetchDocuments();
+      setTimeout(() => setUploadSuccess(null), 5000);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setUploadError(err.message);
+      } else {
+        setUploadError("Failed to retry document processing.");
+      }
+    } finally {
+      setRetryingDocId(null);
+    }
+  };
 
   const handleFileUpload = async (file: File, modalityType: string) => {
     setUploadingType(modalityType);
@@ -112,6 +135,7 @@ export default function DashboardPage() {
       setIsDeleting(false);
     }
   };
+
 
   const onFileInputChange = (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -529,10 +553,19 @@ export default function DashboardPage() {
                             </button>
                           )}
                           {doc.status === "failed" && (
-                            <span className="text-xs font-mono text-red-600 italic mr-1">
-                              Failed
-                            </span>
+                            <div className="flex items-center space-x-1.5 mr-1">
+                              <button
+                                onClick={() => handleRetryDocument(doc.id)}
+                                disabled={retryingDocId === doc.id}
+                                title="Retry processing for failed document"
+                                className="inline-flex items-center px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded text-xs font-mono transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                <RotateCw className={`w-3 h-3 mr-1 ${retryingDocId === doc.id ? "animate-spin" : ""}`} />
+                                Retry
+                              </button>
+                            </div>
                           )}
+
                           {doc.status !== "ready" && doc.status !== "failed" && (
                             <span className="inline-flex items-center text-xs font-mono text-[#0F766E] font-medium mr-1">
                               <Loader2 className="w-3 h-3 mr-1 animate-spin" />
