@@ -89,3 +89,14 @@ to take rather than picking one silently:
   Stitch-exported screens should stay as static/mock UI until then.
 - Do not add new top-level dependencies without noting them in requirements.txt /
   package.json in the same commit.
+
+## Known Issues / Next Session TODO
+
+Phase 6 persistent 3-panel application shell (NotebookLM pattern) implemented and confirmed working: persistent top header, collapsible left sidebar library, and studio empty state all render correctly on initial smoke test (commits `88886e2`, `5665246`).
+
+STILL TO VERIFY/FIX NEXT SESSION:
+1. Some buttons in the new shell are not working (found during smoke test — needs investigation: which buttons specifically, check browser console for errors, confirm api container is fresh/rebuilt if backend changes are involved).
+2. The center panel empty state needs redesign — currently feels too empty/needs improvement.
+3. Full document-switching flow has NOT yet been tested with a real NEW upload — need to upload a fresh .mp4 video through the Studio empty state upload card, confirm it appears in the sidebar, confirm switching to it loads Chat Workspace correctly, confirm citation chips and Source Viewer work for video content specifically in the new shell (not just the old /chat/[document_id] route).
+4. General: full click-through of every interactive element in the new shell (sidebar delete/retry, header toggles, upload dropzones) before considering Phase 6 shell work complete.
+
