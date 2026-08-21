@@ -298,26 +298,26 @@ export default function DashboardPage() {
       {/* Main Workspace Body */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
         {/* Editorial Section Header */}
+        {/* Editorial Section Header */}
         <div className="mb-8">
           <h1 className="font-serif text-3xl font-bold text-[#1F2A44] tracking-tight mb-2">
-            Workspace & Active Catalog
+            Your Documents
           </h1>
           <p className="text-sm text-[#57657E] max-w-3xl leading-relaxed">
-            Ingest research materials across academic PDFs, visual schema diagrams,
-            recorded audio lectures, and video presentations for citation-grounded multimodal retrieval.
+            Upload and interrogate research papers, diagrams, audio recordings, and video presentations with citation-grounded multimodal AI.
           </p>
         </div>
 
         {/* Global Feedback Banners */}
         {uploadError && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded text-red-700 text-xs font-medium flex items-center justify-between">
+          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded text-red-700 text-xs font-medium flex items-center justify-between shadow-xs">
             <div className="flex items-center space-x-2">
               <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
               <span>{uploadError}</span>
             </div>
             <button
               onClick={() => setUploadError(null)}
-              className="text-red-500 hover:text-red-800 text-xs underline font-mono ml-4"
+              className="text-red-500 hover:text-red-800 text-xs underline font-mono ml-4 cursor-pointer"
             >
               Dismiss
             </button>
@@ -325,12 +325,12 @@ export default function DashboardPage() {
         )}
 
         {uploadSuccess && (
-          <div className="mb-6 p-4 bg-[#E6F5F4] border border-[#A3FAEF] rounded text-[#0F766E] text-xs font-medium flex items-center justify-between animate-fadeIn">
+          <div className="mb-6 p-4 bg-[#E6F5F4] border border-[#A3FAEF] rounded text-[#0F766E] text-xs font-medium flex items-center justify-between shadow-xs animate-in fade-in duration-200">
             <div className="flex items-center space-x-2">
               <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0" />
               <span>{uploadSuccess}</span>
             </div>
-            <span className="text-[11px] font-mono text-[#0F766E]/80">Live Ingestion</span>
+            <span className="text-[11px] font-mono text-[#0F766E]/80 font-semibold">Active Ingestion</span>
           </div>
         )}
 
@@ -339,31 +339,31 @@ export default function DashboardPage() {
           {/* 1. PDF Document Card */}
           <div
             onClick={() => !uploadingType && fileInputRefPdf.current?.click()}
-            className="group relative bg-white border border-[#D9DEE7] hover:border-[#0F766E] rounded-md p-5 transition-all duration-200 cursor-pointer shadow-xs hover:shadow-md flex flex-col justify-between"
+            className="group relative bg-white border border-[#D9DEE7] hover:border-[#0F766E] rounded-md p-5 transition-all duration-200 cursor-pointer shadow-xs hover:shadow-md active:scale-[0.99] flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between mb-3">
-                <div className="w-10 h-10 rounded bg-[#0F766E]/10 group-hover:bg-[#0F766E] text-[#0F766E] group-hover:text-white flex items-center justify-center transition-colors">
+                <div className="w-10 h-10 rounded bg-[#0F766E]/10 group-hover:bg-[#0F766E] text-[#0F766E] group-hover:text-white flex items-center justify-center transition-all duration-200 shadow-xs">
                   {uploadingType === "pdf" ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
                     <FileText className="w-5 h-5" />
                   )}
                 </div>
-                <span className="text-[11px] font-mono text-[#57657E] group-hover:text-[#0F766E] font-medium">
+                <span className="text-[11px] font-mono text-[#57657E] group-hover:text-[#0F766E] font-semibold tracking-wide">
                   .PDF
                 </span>
               </div>
-              <h3 className="font-serif font-semibold text-lg text-[#1F2A44] mb-1">
-                Document Ingestion
+              <h3 className="font-serif font-semibold text-lg text-[#1F2A44] mb-1 group-hover:text-[#0F766E] transition-colors">
+                PDF Research Paper
               </h3>
               <p className="text-xs text-[#57657E] leading-relaxed mb-4">
-                Full-text PDF, dual-branch OCR vs Gemini Vision figure summaries & parent-child chunking.
+                Full-text extraction, OCR text parsing, and Gemini Vision figure and diagram summaries.
               </p>
             </div>
 
             <div className="pt-3 border-t border-[#F1F4F8] flex items-center justify-between text-xs font-medium text-[#0F766E]">
-              <span className="inline-flex items-center">
+              <span className="inline-flex items-center font-medium">
                 <Upload className="w-3.5 h-3.5 mr-1" />
                 {uploadingType === "pdf" ? "Uploading..." : "Upload Paper (.pdf)"}
               </span>
@@ -376,31 +376,31 @@ export default function DashboardPage() {
           {/* 2. Audio Stream Card */}
           <div
             onClick={() => !uploadingType && fileInputRefAudio.current?.click()}
-            className="group relative bg-white border border-[#D9DEE7] hover:border-[#0F766E] rounded-md p-5 transition-all duration-200 cursor-pointer shadow-xs hover:shadow-md flex flex-col justify-between"
+            className="group relative bg-white border border-[#D9DEE7] hover:border-purple-600 rounded-md p-5 transition-all duration-200 cursor-pointer shadow-xs hover:shadow-md active:scale-[0.99] flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between mb-3">
-                <div className="w-10 h-10 rounded bg-purple-50 group-hover:bg-purple-600 text-purple-700 group-hover:text-white flex items-center justify-center transition-colors">
+                <div className="w-10 h-10 rounded bg-purple-50 group-hover:bg-purple-600 text-purple-700 group-hover:text-white flex items-center justify-center transition-all duration-200 shadow-xs">
                   {uploadingType === "audio" ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
                     <Volume2 className="w-5 h-5" />
                   )}
                 </div>
-                <span className="text-[11px] font-mono text-[#57657E] group-hover:text-purple-700 font-medium">
+                <span className="text-[11px] font-mono text-[#57657E] group-hover:text-purple-700 font-semibold tracking-wide">
                   .MP3 / .WAV
                 </span>
               </div>
-              <h3 className="font-serif font-semibold text-lg text-[#1F2A44] mb-1">
+              <h3 className="font-serif font-semibold text-lg text-[#1F2A44] mb-1 group-hover:text-purple-700 transition-colors">
                 Audio Recording
               </h3>
               <p className="text-xs text-[#57657E] leading-relaxed mb-4">
-                Whisper transcription with temporal timestamps and vector embedding indexing.
+                Whisper speech-to-text transcription with timestamped citations and vector indexing.
               </p>
             </div>
 
             <div className="pt-3 border-t border-[#F1F4F8] flex items-center justify-between text-xs font-medium text-purple-700">
-              <span className="inline-flex items-center">
+              <span className="inline-flex items-center font-medium">
                 <Upload className="w-3.5 h-3.5 mr-1" />
                 {uploadingType === "audio" ? "Uploading..." : "Upload Audio"}
               </span>
@@ -413,31 +413,31 @@ export default function DashboardPage() {
           {/* 3. Video Session Card */}
           <div
             onClick={() => !uploadingType && fileInputRefVideo.current?.click()}
-            className="group relative bg-white border border-[#D9DEE7] hover:border-[#0F766E] rounded-md p-5 transition-all duration-200 cursor-pointer shadow-xs hover:shadow-md flex flex-col justify-between"
+            className="group relative bg-white border border-[#D9DEE7] hover:border-amber-600 rounded-md p-5 transition-all duration-200 cursor-pointer shadow-xs hover:shadow-md active:scale-[0.99] flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between mb-3">
-                <div className="w-10 h-10 rounded bg-amber-50 group-hover:bg-amber-600 text-amber-700 group-hover:text-white flex items-center justify-center transition-colors">
+                <div className="w-10 h-10 rounded bg-amber-50 group-hover:bg-amber-600 text-amber-700 group-hover:text-white flex items-center justify-center transition-all duration-200 shadow-xs">
                   {uploadingType === "video" ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
                     <Video className="w-5 h-5" />
                   )}
                 </div>
-                <span className="text-[11px] font-mono text-[#57657E] group-hover:text-amber-700 font-medium">
+                <span className="text-[11px] font-mono text-[#57657E] group-hover:text-amber-700 font-semibold tracking-wide">
                   .MP4
                 </span>
               </div>
-              <h3 className="font-serif font-semibold text-lg text-[#1F2A44] mb-1">
+              <h3 className="font-serif font-semibold text-lg text-[#1F2A44] mb-1 group-hover:text-amber-700 transition-colors">
                 Video Presentation
               </h3>
               <p className="text-xs text-[#57657E] leading-relaxed mb-4">
-                Key-frame visual extraction + audio stream Whisper alignment for end-to-end video retrieval.
+                Keyframe visual extraction aligned with audio transcription for multimodal video Q&A.
               </p>
             </div>
 
             <div className="pt-3 border-t border-[#F1F4F8] flex items-center justify-between text-xs font-medium text-amber-700">
-              <span className="inline-flex items-center">
+              <span className="inline-flex items-center font-medium">
                 <Upload className="w-3.5 h-3.5 mr-1" />
                 {uploadingType === "video" ? "Uploading..." : "Upload Video (.mp4)"}
               </span>
@@ -448,13 +448,13 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Active Repository Section */}
+        {/* Document Library Section */}
         <div className="bg-white border border-[#D9DEE7] rounded-md overflow-hidden shadow-xs">
           <div className="px-6 py-4 border-b border-[#D9DEE7] flex items-center justify-between bg-[#FAFBFD]">
             <div className="flex items-center space-x-2">
               <FolderOpen className="w-4 h-4 text-[#0F766E]" />
               <h2 className="font-serif font-semibold text-base text-[#1F2A44]">
-                Active Repository
+                Document Library
               </h2>
               <span className="text-xs font-mono font-medium text-[#57657E] ml-2">
                 ({documents.length} {documents.length === 1 ? "document" : "documents"})
@@ -464,12 +464,13 @@ export default function DashboardPage() {
             <button
               onClick={fetchDocuments}
               title="Refresh Catalog"
-              className="inline-flex items-center text-xs font-mono text-[#57657E] hover:text-[#0F766E] px-2.5 py-1 rounded border border-[#D9DEE7] hover:border-[#0F766E] bg-white transition-all cursor-pointer"
+              className="inline-flex items-center text-xs font-mono text-[#57657E] hover:text-[#0F766E] px-2.5 py-1 rounded border border-[#D9DEE7] hover:border-[#0F766E] bg-white transition-all active:scale-95 cursor-pointer shadow-2xs"
             >
-              <RefreshCw className={`w-3 h-3 mr-1.5 ${loadingDocs ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-3 h-3 mr-1.5 ${loadingDocs ? "animate-spin text-[#0F766E]" : ""}`} />
               Refresh
             </button>
           </div>
+
 
           {/* Table / Empty State Content */}
           {loadingDocs && documents.length === 0 ? (

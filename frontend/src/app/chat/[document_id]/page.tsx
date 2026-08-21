@@ -475,26 +475,26 @@ export default function ChatPage() {
                   </div>
                   <div>
                     <h2 className="font-serif text-xl font-semibold text-ink">
-                      Interrogate this document
+                      Ask a question about this document
                     </h2>
                     <p className="font-sans text-xs text-ink-muted mt-1 max-w-md">
-                      Ask questions about architecture, formulas, tables, figures, or transcripts. Responses are grounded in multi-vector citations.
+                      Inquire about methodology, key findings, equations, figures, or transcripts. Answers include verifiable citations.
                     </p>
                   </div>
 
                   <div className="w-full flex flex-col gap-2 max-w-lg mt-2">
                     <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint text-left">
-                      Suggested Inquiries
+                      Suggested Questions
                     </span>
                     {promptStarters.map((starter, idx) => (
                       <button
                         key={idx}
                         onClick={() => handleSendMessage(starter)}
                         disabled={documentInfo?.status !== "ready" || isSending}
-                        className="text-left font-sans text-xs text-ink p-3 bg-white border border-fog rounded-sm hover:border-lens-teal hover:bg-cotton-subtle transition-all flex items-center justify-between group disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="text-left font-sans text-xs text-ink p-3 bg-white border border-fog rounded-sm hover:border-lens-teal hover:bg-cotton-subtle transition-all active:scale-[0.99] flex items-center justify-between group disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
                       >
-                        <span>{starter}</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-ink-faint group-hover:text-lens-teal group-hover:translate-x-0.5 transition-all" />
+                        <span className="leading-snug pr-2">{starter}</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-ink-faint group-hover:text-lens-teal group-hover:translate-x-0.5 transition-all shrink-0" />
                       </button>
                     ))}
                   </div>
@@ -542,7 +542,7 @@ export default function ChatPage() {
 
                         {/* Message Content or Error Card */}
                         {msg.isError ? (
-                          <div className="p-3.5 bg-red-50 border border-red-200 rounded-sm text-red-900 text-xs flex flex-col gap-2">
+                          <div className="p-3.5 bg-red-50 border border-red-200 rounded-sm text-red-900 text-xs flex flex-col gap-2 shadow-xs">
                             <div className="flex items-start gap-2">
                               <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                               <div className="flex-1">
@@ -587,7 +587,7 @@ export default function ChatPage() {
                                   onClick={() =>
                                     handleSelectCitation(cit, msg.id, msg.retrieved_contexts)
                                   }
-                                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-sm border transition-all cursor-pointer ${
+                                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-sm border transition-all active:scale-95 cursor-pointer shadow-2xs ${
                                     isActive
                                       ? "border-citation-gold bg-citation-gold text-white shadow-xs ring-2 ring-lens-teal ring-offset-1"
                                       : "border-citation-gold/60 bg-citation-gold-light text-citation-gold hover:bg-citation-gold hover:text-white"
@@ -631,7 +631,7 @@ export default function ChatPage() {
                         Retrieving & formulating...
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 p-3 bg-white border border-fog rounded-sm w-fit">
+                    <div className="flex items-center gap-1.5 p-3 bg-white border border-fog rounded-sm w-fit shadow-xs">
                       <span className="w-2 h-2 rounded-full bg-lens-teal animate-bounce [animation-delay:-0.3s]" />
                       <span className="w-2 h-2 rounded-full bg-lens-teal animate-bounce [animation-delay:-0.15s]" />
                       <span className="w-2 h-2 rounded-full bg-lens-teal animate-bounce" />
@@ -653,7 +653,7 @@ export default function ChatPage() {
                 <div className="flex items-center gap-1.5 text-lens-teal">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span className="font-mono text-[10px] uppercase tracking-widest text-ink-muted font-medium">
-                    Grounded RAG Engine
+                    Multi-Vector Grounded Engine
                   </span>
                 </div>
                 {documentInfo?.filename && (
@@ -674,7 +674,7 @@ export default function ChatPage() {
                   placeholder={
                     documentInfo?.status !== "ready"
                       ? "Document is not ready for chat yet..."
-                      : "Interrogate the document (Press Enter to send, Shift+Enter for new line)..."
+                      : "Ask a question about this document (Enter to send, Shift+Enter for new line)..."
                   }
                   rows={1}
                   className="w-full bg-transparent border-none focus:outline-none resize-none font-sans text-sm text-ink placeholder:text-ink-faint py-1.5 pl-2 pr-12 max-h-[140px] disabled:opacity-50 disabled:cursor-not-allowed"
@@ -683,13 +683,14 @@ export default function ChatPage() {
                 <button
                   onClick={() => handleSendMessage()}
                   disabled={!inputValue.trim() || isSending || documentInfo?.status !== "ready"}
-                  className="absolute right-3 bottom-3 w-8 h-8 bg-lens-teal hover:bg-lens-teal-dark disabled:bg-fog disabled:cursor-not-allowed text-white flex items-center justify-center rounded-sm transition-colors shadow-xs cursor-pointer"
+                  className="absolute right-3 bottom-3 w-8 h-8 bg-lens-teal hover:bg-lens-teal-dark disabled:bg-fog disabled:cursor-not-allowed text-white flex items-center justify-center rounded-sm transition-all active:scale-95 shadow-xs cursor-pointer"
                   title="Send query"
                 >
                   <ArrowUp className="w-4 h-4" />
                 </button>
               </div>
             </div>
+
 
             <div className="max-w-[760px] mx-auto text-center mt-2">
               <p className="font-mono text-[10px] uppercase tracking-wider text-ink-faint">
