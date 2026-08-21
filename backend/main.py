@@ -40,9 +40,17 @@ async def lifespan(app: FastAPI):
                 ALTER TABLE processing_status ADD CONSTRAINT processing_status_document_id_fkey 
                     FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE;
             END IF;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns 
+                WHERE table_name = 'documents' AND column_name = 'suggested_queries'
+            ) THEN
+                ALTER TABLE documents ADD COLUMN suggested_queries TEXT;
+            END IF;
         END $$;
         """
         await conn.execute(text(migration_sql))
+
     yield
 
 

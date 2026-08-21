@@ -18,9 +18,11 @@ export interface DocumentStatusResponse {
   document_id: string;
   filename: string;
   status: string;
+  suggested_queries?: string[] | null;
   created_at: string | null;
   steps: ProcessingStep[];
 }
+
 
 export interface UserProfile {
   id: string;

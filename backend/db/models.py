@@ -25,7 +25,9 @@ class Document(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     filename = Column(String, nullable=False)
     status = Column(String, default="uploaded") # e.g. uploaded, processing, ready, failed
+    suggested_queries = Column(Text, nullable=True) # JSON list of 3 document-specific questions
     created_at = Column(DateTime, default=datetime.utcnow)
+
     
     owner = relationship("User", back_populates="documents")
     processing_logs = relationship(

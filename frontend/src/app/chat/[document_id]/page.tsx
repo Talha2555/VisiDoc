@@ -225,11 +225,17 @@ export default function ChatPage() {
     setTimeout(() => setCopiedContext(false), 2000);
   };
 
-  const promptStarters = [
+  const fallbackPromptStarters = [
     "What is the primary architecture or methodology presented?",
-    "How many attention heads were used in the base model architecture?",
-    "What were the key quantitative evaluation results?",
+    "What are the main findings or empirical evaluation results?",
+    "What are the key conclusions or limitations discussed?",
   ];
+
+  const promptStarters =
+    documentInfo?.suggested_queries && documentInfo.suggested_queries.length > 0
+      ? documentInfo.suggested_queries
+      : fallbackPromptStarters;
+
 
   if (authLoading || (docLoading && !documentInfo)) {
     return (

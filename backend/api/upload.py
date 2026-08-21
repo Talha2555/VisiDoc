@@ -12,8 +12,11 @@ from backend.api.auth import get_current_user
 from backend.pipelines.pdf_extractor import extract_text_from_pdf
 from backend.pipelines.chunking import chunk_text_blocks
 from backend.db.vector_store import store_chunks_in_qdrant, get_document_image_ids, delete_document_chunks
+from backend.pipelines.suggested_queries import generate_suggested_queries
 from backend.core.config import settings
 import redis.asyncio as redis_async
+import json
+
 
 
 from langchain_core.documents import Document as LangchainDocument
@@ -112,10 +115,17 @@ async def process_document_background(file_path: str, document_id: str):
             await asyncio.to_thread(store_chunks_in_qdrant, chunks)
             await update_status(db, document_id, "vector_storage", "complete")
             
+            # Step 4: Generate 3 Document-Specific Suggested Questions (1 cheap LLM call, cached in DB)
             doc = await db.get(Document, uuid.UUID(document_id))
             if doc:
+                sample_text = "\n\n".join([c.page_content for c in chunks[:4]])
+                suggested_questions = await asyncio.to_thread(
+                    generate_suggested_queries, sample_text, doc.filename
+                )
+                doc.suggested_queries = json.dumps(suggested_questions)
                 doc.status = "ready"
                 await db.commit()
+
             
         except Exception as e:
             logger.error(f"Background processing failed for document {document_id}: {e}", exc_info=True)
@@ -202,10 +212,18 @@ async def get_document_status(
     )
     logs = result.scalars().all()
 
+    suggested_list = None
+    if doc.suggested_queries:
+        try:
+            suggested_list = json.loads(doc.suggested_queries)
+        except Exception:
+            suggested_list = None
+
     return {
         "document_id": str(doc.id),
         "filename": doc.filename,
         "status": doc.status,
+        "suggested_queries": suggested_list,
         "created_at": doc.created_at.isoformat() if doc.created_at else None,
         "steps": [
             {
@@ -217,6 +235,7 @@ async def get_document_status(
             for log in logs
         ],
     }
+
 
 
 @router.post("/retry/{document_id}")
