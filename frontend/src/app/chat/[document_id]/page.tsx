@@ -58,12 +58,19 @@ export default function ChatPage() {
 
   // Source Viewer State
   const [activeCitation, setActiveCitation] = useState<ActiveCitation | null>(null);
-  const [isSourceViewerOpen, setIsSourceViewerOpen] = useState(true);
+  const [isSourceViewerOpen, setIsSourceViewerOpen] = useState(false);
   const [isExpandedModal, setIsExpandedModal] = useState(false);
   const [copiedContext, setCopiedContext] = useState(false);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Auto-open Source Viewer on large screens (>=1024px) only
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+      setIsSourceViewerOpen(true);
+    }
+  }, []);
 
   // Auth Protection
   useEffect(() => {
@@ -71,6 +78,7 @@ export default function ChatPage() {
       router.replace("/login");
     }
   }, [authLoading, user, router]);
+
 
   // Fetch Document Info
   useEffect(() => {
@@ -267,7 +275,7 @@ export default function ChatPage() {
 
           <div className="flex items-center gap-2.5 min-w-0">
             {getDocIcon(documentInfo?.filename)}
-            <h1 className="font-serif text-base md:text-lg font-semibold tracking-tight text-ink truncate">
+            <h1 className="font-serif text-sm sm:text-base md:text-lg font-semibold tracking-tight text-ink truncate max-w-[150px] sm:max-w-xs md:max-w-md">
               {documentInfo?.filename || "Document Analysis"}
             </h1>
             {documentInfo?.status && (
@@ -327,7 +335,8 @@ export default function ChatPage() {
       <main className="flex-1 flex overflow-hidden relative">
         {/* Source Viewer Left Panel */}
         {isSourceViewerOpen && (
-          <aside className="w-full sm:w-[380px] lg:w-[420px] border-r border-fog bg-white flex flex-col h-full shrink-0 z-20 absolute sm:relative shadow-lg sm:shadow-none transition-all duration-200">
+          <aside className="w-full sm:w-[380px] lg:w-[420px] border-r border-fog bg-white flex flex-col h-full shrink-0 z-30 absolute sm:relative shadow-xl sm:shadow-none transition-all duration-200">
+
             {/* Source Panel Header */}
             <div className="p-3.5 px-4 border-b border-fog flex justify-between items-center bg-cotton">
               <div className="flex items-center gap-2 overflow-hidden">

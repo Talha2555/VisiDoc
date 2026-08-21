@@ -505,7 +505,7 @@ export default function DashboardPage() {
                     <th className="py-3 px-6 font-semibold">Document Title</th>
                     <th className="py-3 px-4 font-semibold">Modality</th>
                     <th className="py-3 px-4 font-semibold">Status</th>
-                    <th className="py-3 px-4 font-semibold">Ingestion Date</th>
+                    <th className="py-3 px-4 font-semibold hidden md:table-cell">Ingestion Date</th>
                     <th className="py-3 px-6 text-right font-semibold">Action</th>
                   </tr>
                 </thead>
@@ -517,11 +517,11 @@ export default function DashboardPage() {
                     >
                       <td className="py-4 px-6">
                         <div className="font-medium text-[#1F2A44] flex items-center space-x-2">
-                          <span className="truncate max-w-sm sm:max-w-md font-sans">
+                          <span className="truncate max-w-[180px] sm:max-w-sm md:max-w-md font-sans">
                             {doc.filename}
                           </span>
                         </div>
-                        <div className="text-[11px] font-mono text-[#8E9BAE] mt-0.5">
+                        <div className="text-[11px] font-mono text-[#8E9BAE] mt-0.5 hidden sm:block">
                           ID: {doc.id}
                         </div>
                       </td>
@@ -534,12 +534,13 @@ export default function DashboardPage() {
                         {getStatusBadge(doc.status)}
                       </td>
 
-                      <td className="py-4 px-4 whitespace-nowrap font-mono text-xs text-[#57657E]">
+                      <td className="py-4 px-4 whitespace-nowrap font-mono text-xs text-[#57657E] hidden md:table-cell">
                         <span className="inline-flex items-center">
                           <Clock className="w-3 h-3 mr-1 text-[#8E9BAE]" />
                           {formatDate(doc.created_at)}
                         </span>
                       </td>
+
 
                       <td className="py-4 px-6 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end space-x-2">
