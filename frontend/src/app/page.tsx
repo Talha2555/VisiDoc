@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
-
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { api, DocumentItem } from "@/lib/api";
@@ -9,7 +8,9 @@ import { Loader2 } from "lucide-react";
 import { AppHeader } from "@/components/shell/AppHeader";
 import { DocumentSidebar } from "@/components/shell/DocumentSidebar";
 import { DeleteConfirmModal } from "@/components/shell/DeleteConfirmModal";
+import { SourceViewerPanel, ActiveCitation } from "@/components/shell/SourceViewerPanel";
 import { StudioEmptyState } from "@/components/workspace/StudioEmptyState";
+import { ChatWorkspace } from "@/components/workspace/ChatWorkspace";
 
 export default function UnifiedShellPage() {
   const router = useRouter();
@@ -19,6 +20,7 @@ export default function UnifiedShellPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
   const [activeDoc, setActiveDoc] = useState<DocumentItem | null>(null);
+  const [activeCitation, setActiveCitation] = useState<ActiveCitation | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isSourceViewerOpen, setIsSourceViewerOpen] = useState(false);
 
@@ -30,11 +32,15 @@ export default function UnifiedShellPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [retryingDocId, setRetryingDocId] = useState<string | null>(null);
 
-
-  // Auto-collapse sidebar on small screens (<1024px)
+  // Auto-collapse sidebar and source viewer on mobile/tablet viewports
   useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      setIsSidebarOpen(false);
+    if (typeof window !== "undefined") {
+      if (window.innerWidth < 1024) {
+        setIsSidebarOpen(false);
+        setIsSourceViewerOpen(false);
+      } else {
+        setIsSidebarOpen(true);
+      }
     }
   }, []);
 
@@ -51,12 +57,27 @@ export default function UnifiedShellPage() {
     try {
       const list = await api.listDocuments();
       setDocuments(list);
+
+      // Deep linking via URL query param `?doc=<id>`
+      if (typeof window !== "undefined") {
+        const urlParams = new URLSearchParams(window.location.search);
+        const docParam = urlParams.get("doc");
+        if (docParam && !activeDoc) {
+          const match = list.find((d) => d.id === docParam);
+          if (match) {
+            setActiveDoc(match);
+            if (window.innerWidth >= 1280) {
+              setIsSourceViewerOpen(true);
+            }
+          }
+        }
+      }
     } catch (err: unknown) {
       console.error("Failed to fetch documents:", err);
     } finally {
       setLoadingDocs(false);
     }
-  }, []);
+  }, [activeDoc]);
 
   useEffect(() => {
     if (user) {
@@ -78,6 +99,28 @@ export default function UnifiedShellPage() {
 
     return () => clearInterval(interval);
   }, [documents, fetchDocuments]);
+
+  // Document selection handler (client-side state with shallow URL sync)
+  const handleSelectDocument = (doc: DocumentItem) => {
+    setActiveDoc(doc);
+    setActiveCitation(null);
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", `?doc=${doc.id}`);
+      if (window.innerWidth >= 1280) {
+        setIsSourceViewerOpen(true);
+      }
+    }
+  };
+
+  // Reset to Studio Empty State
+  const handleResetActiveDoc = () => {
+    setActiveDoc(null);
+    setActiveCitation(null);
+    setIsSourceViewerOpen(false);
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", "/");
+    }
+  };
 
   // Handle Retry Ingestion
   const handleRetryDocument = async (documentId: string) => {
@@ -129,7 +172,7 @@ export default function UnifiedShellPage() {
       await api.deleteDocument(docToDelete.id);
       setUploadSuccess(`"${docToDelete.filename}" and all associated vectors were successfully deleted.`);
       if (activeDoc?.id === docToDelete.id) {
-        setActiveDoc(null);
+        handleResetActiveDoc();
       }
       setDocToDelete(null);
       await fetchDocuments();
@@ -167,7 +210,7 @@ export default function UnifiedShellPage() {
         onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
         isSourceViewerOpen={isSourceViewerOpen}
         onToggleSourceViewer={() => setIsSourceViewerOpen((prev) => !prev)}
-        onResetActiveDoc={() => setActiveDoc(null)}
+        onResetActiveDoc={handleResetActiveDoc}
       />
 
       {/* 2. Main 3-Panel Workspace Shell */}
@@ -176,8 +219,8 @@ export default function UnifiedShellPage() {
         <DocumentSidebar
           documents={documents}
           activeDocId={activeDoc?.id || null}
-          onSelectDoc={(doc) => setActiveDoc(doc)}
-          onNewDocClick={() => setActiveDoc(null)}
+          onSelectDoc={handleSelectDocument}
+          onNewDocClick={handleResetActiveDoc}
           onDeleteDoc={(doc) => setDocToDelete(doc)}
           onRetryDoc={handleRetryDocument}
           retryingDocId={retryingDocId}
@@ -187,18 +230,40 @@ export default function UnifiedShellPage() {
           onCloseMobile={() => setIsSidebarOpen(false)}
         />
 
-        {/* Center Panel: Studio Empty State (Step 1) / Chat Workspace (Step 2) */}
+        {/* Center Panel: Studio Empty State (no active doc) OR Chat Workspace (active doc) */}
         <main className="flex-1 flex flex-col h-full bg-cotton overflow-hidden relative">
-          <StudioEmptyState
-            onFileUpload={handleFileUpload}
-            uploadingType={uploadingType}
-            uploadError={uploadError}
-            uploadSuccess={uploadSuccess}
-            onDismissError={() => setUploadError(null)}
-            recentDocuments={documents}
-            onSelectDocument={(doc) => setActiveDoc(doc)}
-          />
+          {activeDoc ? (
+            <ChatWorkspace
+              key={activeDoc.id}
+              document={activeDoc}
+              onSelectCitation={(cit) => {
+                setActiveCitation(cit);
+                setIsSourceViewerOpen(true);
+              }}
+              activeCitation={activeCitation}
+            />
+          ) : (
+            <StudioEmptyState
+              onFileUpload={handleFileUpload}
+              uploadingType={uploadingType}
+              uploadError={uploadError}
+              uploadSuccess={uploadSuccess}
+              onDismissError={() => setUploadError(null)}
+              recentDocuments={documents}
+              onSelectDocument={handleSelectDocument}
+            />
+          )}
         </main>
+
+        {/* Right Panel: Collapsible Source Viewer (only available when document is active) */}
+        {activeDoc && (
+          <SourceViewerPanel
+            activeCitation={activeCitation}
+            isOpen={isSourceViewerOpen}
+            onClose={() => setIsSourceViewerOpen(false)}
+            documentFilename={activeDoc.filename}
+          />
+        )}
       </div>
 
       {/* 3. Global Deletion Confirmation Modal */}
