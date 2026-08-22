@@ -224,6 +224,21 @@ class ApiClient {
     }
     return res.json();
   }
+
+  async fetchDocumentPageBlob(documentId: string, pageNumber: number, highlight?: string): Promise<Blob> {
+    const url = new URL(`${API_BASE_URL}/api/upload/documents/${documentId}/pages/${pageNumber}`);
+    if (highlight) {
+      url.searchParams.set("highlight", highlight);
+    }
+    const res = await fetch(url.toString(), {
+      headers: this.getHeaders(null),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Failed to load PDF page ${pageNumber}`);
+    }
+    return await res.blob();
+  }
 }
 
 

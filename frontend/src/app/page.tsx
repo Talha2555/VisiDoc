@@ -303,6 +303,8 @@ export default function UnifiedShellPage() {
             isOpen={isSourceViewerOpen}
             onClose={() => setIsSourceViewerOpen(false)}
             documentFilename={activeDoc.filename}
+            documentId={activeDoc.id}
+            docModality={activeDoc.modality}
           />
         )}
       </div>

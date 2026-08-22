@@ -3,7 +3,9 @@ import uuid
 import logging
 import shutil
 import asyncio
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -268,6 +270,83 @@ async def get_document_status(
             for log in logs
         ],
     }
+
+
+@router.get("/documents/{document_id}/pages/{page_number}")
+async def get_document_page_image(
+    document_id: str,
+    page_number: int,
+    highlight: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Render a specific PDF page as a high-resolution PNG image with optional text highlight.
+    - Security: Authenticates user, verifies document ownership.
+    - Path safety: Enforces UUID validation.
+    - Fallback: Gracefully renders the page even if text search finds no matches.
+    """
+    try:
+        doc_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format")
+
+    doc = await db.get(Document, doc_uuid)
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    pdf_path = os.path.join(UPLOAD_DIR, f"{document_id}.pdf")
+    if not os.path.exists(pdf_path):
+        raise HTTPException(status_code=404, detail="PDF file not found on disk")
+
+    import fitz  # PyMuPDF
+
+    try:
+        pdf_doc = fitz.open(pdf_path)
+        if page_number < 1 or page_number > len(pdf_doc):
+            raise HTTPException(status_code=400, detail=f"Page number {page_number} out of range (1-{len(pdf_doc)})")
+
+        page = pdf_doc.load_page(page_number - 1)
+
+        # Optional text highlight with graceful multi-tiered search
+        if highlight and highlight.strip():
+            clean_hl = " ".join(highlight.strip().split())
+            rects = page.search_for(clean_hl)
+            
+            # Tier 2: Search first 6-8 words if full excerpt string has slight line-break/hyphen differences
+            if not rects and len(clean_hl.split()) > 4:
+                sub_snippet = " ".join(clean_hl.split()[:7])
+                rects = page.search_for(sub_snippet)
+            
+            # Tier 3: Search middle window
+            if not rects and len(clean_hl.split()) > 8:
+                words = clean_hl.split()
+                sub_snippet = " ".join(words[2:7])
+                rects = page.search_for(sub_snippet)
+
+            if rects:
+                for r in rects:
+                    annot = page.add_rect_annot(r)
+                    annot.set_colors(stroke=(0.85, 0.65, 0.15), fill=(1.0, 0.88, 0.55))
+                    annot.set_opacity(0.35)
+                    annot.set_border(width=1.0)
+                    annot.update()
+
+        # Render high-resolution pixmap (150 DPI for crisp reading)
+        pix = page.get_pixmap(dpi=150)
+        img_bytes = pix.tobytes("png")
+        pdf_doc.close()
+
+        return Response(
+            content=img_bytes,
+            media_type="image/png",
+            headers={"Cache-Control": "private, max-age=3600"}
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to render PDF page {page_number} for {document_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to render PDF page")
 
 
 
