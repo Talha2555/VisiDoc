@@ -92,11 +92,13 @@ to take rather than picking one silently:
 
 ## Known Issues / Next Session TODO
 
-Phase 6 persistent 3-panel application shell (NotebookLM pattern) implemented and confirmed working: persistent top header, collapsible left sidebar library, and studio empty state all render correctly on initial smoke test (commits `88886e2`, `5665246`).
+Phase 6 persistent 3-panel application shell (NotebookLM pattern) implemented and verified:
+- Persistent top header, collapsible left sidebar library, direct modality picker dropdown (`New Document ▼`), and responsive mobile drawer transitions verified and working (`d909ef8`, `713ea3c`).
+- Document-specific suggested questions with on-demand DB backfill and loading skeleton verified (`4c88f77`).
+- Balanced Multimodal Retrieval with visual slot guarantees implemented and verified across both video and speech media (`f281fe2`).
+- Real `.mp4` video upload, live status polling, document switching, timestamp citations, and Source Viewer inspection verified end-to-end.
 
-STILL TO VERIFY/FIX NEXT SESSION:
-1. Some buttons in the new shell are not working (found during smoke test — needs investigation: which buttons specifically, check browser console for errors, confirm api container is fresh/rebuilt if backend changes are involved).
-2. The center panel empty state needs redesign — currently feels too empty/needs improvement.
-3. Full document-switching flow has NOT yet been tested with a real NEW upload — need to upload a fresh .mp4 video through the Studio empty state upload card, confirm it appears in the sidebar, confirm switching to it loads Chat Workspace correctly, confirm citation chips and Source Viewer work for video content specifically in the new shell (not just the old /chat/[document_id] route).
-4. General: full click-through of every interactive element in the new shell (sidebar delete/retry, header toggles, upload dropzones) before considering Phase 6 shell work complete.
+REMAINING TODO / NEXT UP:
+1. Center panel Studio Empty State redesign — visual enhancement for first-time / unselected state.
+2. Full click-through polish of any remaining secondary interactive elements in the shell.
 
