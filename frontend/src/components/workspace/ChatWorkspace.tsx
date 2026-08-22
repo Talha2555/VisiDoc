@@ -36,6 +36,7 @@ export function ChatWorkspace({
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const bottomAnchorRef = useRef<HTMLDivElement>(null);
 
   // Fetch full status, cached suggested queries, and chat history when active document changes
   useEffect(() => {
@@ -97,7 +98,9 @@ export function ChatWorkspace({
 
   // Scroll to bottom on new messages
   useEffect(() => {
-    if (chatContainerRef.current) {
+    if (bottomAnchorRef.current) {
+      bottomAnchorRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
+    } else if (chatContainerRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [messages, isSending]);
@@ -418,12 +421,14 @@ export function ChatWorkspace({
               </div>
             </div>
           )}
+          {/* Bottom Spacer Anchor to ensure the last response line and citations are never overlapped by the sticky input bar */}
+          <div ref={bottomAnchorRef} className="h-44 md:h-48 shrink-0" aria-hidden="true" />
         </div>
       </div>
 
       {/* Sticky Bottom Input Bar */}
-      <div className="w-full bg-gradient-to-t from-cotton via-cotton/95 to-transparent pt-6 pb-5 px-4 md:px-8 absolute bottom-0 left-0 z-10">
-        <div className="max-w-[760px] mx-auto bg-white border border-fog rounded-sm shadow-sm focus-within:border-lens-teal focus-within:ring-1 focus-within:ring-lens-teal transition-all">
+      <div className="w-full bg-gradient-to-t from-cotton via-cotton/95 to-transparent pt-6 pb-5 px-4 md:px-8 absolute bottom-0 left-0 z-10 pointer-events-none">
+        <div className="max-w-[760px] mx-auto bg-white border border-fog rounded-sm shadow-sm focus-within:border-lens-teal focus-within:ring-1 focus-within:ring-lens-teal transition-all pointer-events-auto">
           {/* Grounded Badge Header */}
           <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-fog bg-[#FAFAFA]">
             <div className="flex items-center gap-1.5 text-lens-teal">
