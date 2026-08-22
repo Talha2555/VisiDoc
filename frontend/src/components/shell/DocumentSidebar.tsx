@@ -31,6 +31,8 @@ interface DocumentSidebarProps {
   onRefreshDocs: () => void;
   isOpen: boolean;
   onCloseMobile: () => void;
+  onUploadFile?: (file: File, modalityType: string) => Promise<void>;
+  isUploading?: boolean;
 }
 
 
@@ -46,8 +48,25 @@ export function DocumentSidebar({
   onRefreshDocs,
   isOpen,
   onCloseMobile,
+  onUploadFile,
+  isUploading,
 }: DocumentSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+
+  const fileInputRefPdf = React.useRef<HTMLInputElement>(null);
+  const fileInputRefAudio = React.useRef<HTMLInputElement>(null);
+  const fileInputRefVideo = React.useRef<HTMLInputElement>(null);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>, type: string) => {
+    const file = e.target.files?.[0];
+    if (file && onUploadFile) {
+      onUploadFile(file, type);
+      onCloseMobile();
+    }
+    e.target.value = "";
+    setIsDropdownOpen(false);
+  };
 
   const filteredDocs = documents.filter((d) =>
     d.filename.toLowerCase().includes(searchQuery.toLowerCase())
@@ -87,16 +106,47 @@ export function DocumentSidebar({
 
   return (
     <>
+      {/* Hidden File Inputs for Direct Modality Pickers */}
+      <input
+        type="file"
+        ref={fileInputRefPdf}
+        accept=".pdf"
+        className="hidden"
+        onChange={(e) => handleInputChange(e, "pdf")}
+      />
+      <input
+        type="file"
+        ref={fileInputRefAudio}
+        accept=".mp3,.wav"
+        className="hidden"
+        onChange={(e) => handleInputChange(e, "audio")}
+      />
+      <input
+        type="file"
+        ref={fileInputRefVideo}
+        accept=".mp4"
+        className="hidden"
+        onChange={(e) => handleInputChange(e, "video")}
+      />
+
       {/* Mobile Backdrop */}
       <div
         onClick={onCloseMobile}
         className="fixed inset-0 bg-black/30 z-30 lg:hidden backdrop-blur-2xs"
       />
 
+      {/* Backdrop to close dropdown when clicked outside */}
+      {isDropdownOpen && (
+        <div
+          onClick={() => setIsDropdownOpen(false)}
+          className="fixed inset-0 z-45"
+        />
+      )}
+
       {/* Sidebar Container */}
       <aside className="fixed lg:relative inset-y-0 left-0 z-40 w-72 md:w-80 bg-white border-r border-fog flex flex-col h-full shrink-0 shadow-lg lg:shadow-none transition-all duration-200">
-        {/* Sidebar Header & New Document Button */}
-        <div className="p-3.5 border-b border-fog bg-cotton flex flex-col gap-2.5">
+        {/* Sidebar Header & New Document Dropdown Button */}
+        <div className="p-3.5 border-b border-fog bg-cotton flex flex-col gap-2.5 relative">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FolderOpen className="w-4 h-4 text-lens-teal" />
@@ -117,16 +167,85 @@ export function DocumentSidebar({
             </button>
           </div>
 
-          <button
-            onClick={() => {
-              onNewDocClick();
-              onCloseMobile();
-            }}
-            className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs cursor-pointer active:scale-[0.98]"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add New Document</span>
-          </button>
+          {/* New Document Button with Menu */}
+          <div className="relative">
+            <button
+              onClick={() => setIsDropdownOpen((prev) => !prev)}
+              disabled={isUploading}
+              className="w-full flex items-center justify-between py-2 px-3 bg-lens-teal hover:bg-lens-teal-dark disabled:opacity-75 text-white rounded text-xs font-medium transition-all shadow-xs cursor-pointer active:scale-[0.98]"
+            >
+              <div className="flex items-center gap-1.5">
+                {isUploading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                <span>{isUploading ? "Uploading File..." : "+ New Document"}</span>
+              </div>
+              <span className="text-[10px] opacity-75 font-mono">▼</span>
+            </button>
+
+            {/* Dropdown Menu */}
+            {isDropdownOpen && (
+              <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-fog rounded-md shadow-xl z-50 p-1.5 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100">
+                <button
+                  onClick={() => {
+                    fileInputRefPdf.current?.click();
+                    setIsDropdownOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                  <div className="flex-1">
+                    <span className="font-medium block">PDF Document</span>
+                    <span className="font-mono text-[10px] text-ink-muted">.pdf (Max 50MB)</span>
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => {
+                    fileInputRefAudio.current?.click();
+                    setIsDropdownOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4 text-purple-600 shrink-0" />
+                  <div className="flex-1">
+                    <span className="font-medium block">Audio Recording</span>
+                    <span className="font-mono text-[10px] text-ink-muted">.mp3, .wav (Max 100MB)</span>
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => {
+                    fileInputRefVideo.current?.click();
+                    setIsDropdownOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
+                >
+                  <Video className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="flex-1">
+                    <span className="font-medium block">Video Presentation</span>
+                    <span className="font-mono text-[10px] text-ink-muted">.mp4 (Max 200MB)</span>
+                  </div>
+                </button>
+
+                <div className="h-px bg-fog my-1" />
+
+                <button
+                  onClick={() => {
+                    onNewDocClick();
+                    onCloseMobile();
+                    setIsDropdownOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left hover:bg-cotton rounded text-[11px] text-ink-muted hover:text-lens-teal transition-colors cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-citation-gold shrink-0" />
+                  <span>Open Studio Overview</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Search Filter */}

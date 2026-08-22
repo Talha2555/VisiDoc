@@ -239,6 +239,8 @@ export default function UnifiedShellPage() {
           onRefreshDocs={fetchDocuments}
           isOpen={isSidebarOpen}
           onCloseMobile={handleCloseMobile}
+          onUploadFile={handleFileUpload}
+          isUploading={!!uploadingType}
         />
 
         {/* Center Panel: Studio Empty State (no active doc) OR Chat Workspace (active doc) */}
