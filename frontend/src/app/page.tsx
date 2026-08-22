@@ -178,14 +178,19 @@ export default function UnifiedShellPage() {
   // Handle Idempotent Deletion
   const handleDeleteConfirmed = async () => {
     if (!docToDelete) return;
+    const deletedId = docToDelete.id;
+    const deletedFilename = docToDelete.filename;
     setIsDeleting(true);
     try {
-      await api.deleteDocument(docToDelete.id);
-      setUploadSuccess(`"${docToDelete.filename}" and all associated vectors were successfully deleted.`);
-      if (activeDoc?.id === docToDelete.id) {
+      // Optimistically remove from state so both sidebar and recent cards update instantly
+      setDocuments((prev) => prev.filter((d) => d.id !== deletedId));
+      if (activeDoc?.id === deletedId) {
         handleResetActiveDoc();
       }
       setDocToDelete(null);
+
+      await api.deleteDocument(deletedId);
+      setUploadSuccess(`"${deletedFilename}" and all associated vectors were successfully deleted.`);
       await fetchDocuments();
       setTimeout(() => setUploadSuccess(null), 5000);
     } catch (err: unknown) {
@@ -194,6 +199,7 @@ export default function UnifiedShellPage() {
       } else {
         setUploadError("Failed to delete document.");
       }
+      await fetchDocuments();
     } finally {
       setIsDeleting(false);
     }
