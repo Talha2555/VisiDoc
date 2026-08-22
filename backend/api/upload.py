@@ -147,8 +147,16 @@ async def upload_document(
     if not file.filename.lower().endswith((".pdf", ".mp3", ".wav", ".mp4")):
         raise HTTPException(status_code=400, detail="Only PDF, MP3, WAV, and MP4 files are supported.")
         
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext in [".mp4", ".mov", ".avi", ".mkv"]:
+        modality = "video"
+    elif ext in [".mp3", ".wav", ".m4a", ".ogg"]:
+        modality = "audio"
+    else:
+        modality = "pdf"
+
     # Create DB record
-    new_doc = Document(user_id=current_user.id, filename=file.filename, status="processing")
+    new_doc = Document(user_id=current_user.id, filename=file.filename, modality=modality, status="processing")
     db.add(new_doc)
     await db.commit()
     await db.refresh(new_doc)
@@ -156,7 +164,6 @@ async def upload_document(
     doc_id_str = str(new_doc.id)
     
     # Save file
-    ext = os.path.splitext(file.filename)[1].lower()
     file_path = os.path.join(UPLOAD_DIR, f"{doc_id_str}{ext}")
     with open(file_path, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
@@ -164,7 +171,7 @@ async def upload_document(
     # Kick off processing
     background_tasks.add_task(process_document_background, file_path, doc_id_str)
     
-    return {"message": "Upload successful. Processing started.", "document_id": doc_id_str}
+    return {"message": "Upload successful. Processing started.", "document_id": doc_id_str, "modality": modality}
 
 
 @router.get("/documents")
@@ -183,6 +190,7 @@ async def list_documents(
         {
             "id": str(d.id),
             "filename": d.filename,
+            "modality": d.modality or ("video" if d.filename.lower().endswith(".mp4") else "audio" if d.filename.lower().endswith((".mp3", ".wav")) else "pdf"),
             "status": d.status,
             "created_at": d.created_at.isoformat() if d.created_at else None,
         }
@@ -246,6 +254,7 @@ async def get_document_status(
     return {
         "document_id": str(doc.id),
         "filename": doc.filename,
+        "modality": doc.modality or ("video" if doc.filename.lower().endswith(".mp4") else "audio" if doc.filename.lower().endswith((".mp3", ".wav")) else "pdf"),
         "status": doc.status,
         "suggested_queries": suggested_list,
         "created_at": doc.created_at.isoformat() if doc.created_at else None,
@@ -323,6 +332,18 @@ async def rename_document(
     if not new_filename:
         raise HTTPException(status_code=400, detail="Filename cannot be empty")
 
+    # Protect and enforce original extension
+    orig_ext = os.path.splitext(doc.filename)[1].lower()
+    if not orig_ext:
+        orig_ext = ".mp4" if doc.modality == "video" else ".mp3" if doc.modality == "audio" else ".pdf"
+
+    new_ext = os.path.splitext(new_filename)[1].lower()
+    if not new_ext and orig_ext:
+        new_filename = f"{new_filename}{orig_ext}"
+    elif new_ext != orig_ext and orig_ext:
+        base_name = os.path.splitext(new_filename)[0]
+        new_filename = f"{base_name}{orig_ext}"
+
     doc.filename = new_filename
     await db.commit()
     await db.refresh(doc)
@@ -331,6 +352,7 @@ async def rename_document(
         "message": "Document renamed successfully",
         "document_id": str(doc.id),
         "filename": doc.filename,
+        "modality": doc.modality,
         "status": doc.status
     }
 

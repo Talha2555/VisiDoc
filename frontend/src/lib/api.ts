@@ -3,6 +3,7 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 export interface DocumentItem {
   id: string;
   filename: string;
+  modality?: "pdf" | "audio" | "video" | string;
   status: "uploaded" | "processing" | "ready" | "failed";
   created_at: string | null;
 }
@@ -17,6 +18,7 @@ export interface ProcessingStep {
 export interface DocumentStatusResponse {
   document_id: string;
   filename: string;
+  modality?: "pdf" | "audio" | "video" | string;
   status: string;
   suggested_queries?: string[] | null;
   created_at: string | null;

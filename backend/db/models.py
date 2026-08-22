@@ -24,6 +24,7 @@ class Document(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     filename = Column(String, nullable=False)
+    modality = Column(String(20), nullable=True, default="pdf") # e.g. 'pdf', 'audio', 'video'
     status = Column(String, default="uploaded") # e.g. uploaded, processing, ready, failed
     suggested_queries = Column(Text, nullable=True) # JSON list of 3 document-specific questions
     created_at = Column(DateTime, default=datetime.utcnow)

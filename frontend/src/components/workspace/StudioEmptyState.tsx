@@ -253,10 +253,17 @@ export function StudioEmptyState({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {(showAll ? recentDocuments : recentDocuments.slice(0, 4)).map((doc, idx) => {
-                const ext = doc.filename.split(".").pop()?.toUpperCase() || "DOC";
-                const isPdf = ext === "PDF";
-                const isAudio = ext === "MP3" || ext === "WAV";
-                const isVideo = ext === "MP4";
+                const m =
+                  doc.modality?.toLowerCase() ||
+                  (doc.filename.toLowerCase().endsWith(".mp4")
+                    ? "video"
+                    : doc.filename.toLowerCase().match(/\.(mp3|wav|m4a)$/)
+                    ? "audio"
+                    : "pdf");
+                const isPdf = m === "pdf";
+                const isAudio = m === "audio";
+                const isVideo = m === "video";
+                const ext = isVideo ? "MP4" : isAudio ? "AUDIO" : "PDF";
 
                 return (
                   <div

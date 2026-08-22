@@ -58,12 +58,21 @@ export function DocumentSidebar({
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [editingDocId, setEditingDocId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [editingExt, setEditingExt] = useState("");
   const [isRenaming, setIsRenaming] = useState(false);
 
   const handleStartEditing = (e: React.MouseEvent, doc: DocumentItem) => {
     e.stopPropagation();
     setEditingDocId(doc.id);
-    setEditValue(doc.filename);
+    const lastDotIdx = doc.filename.lastIndexOf(".");
+    if (lastDotIdx > 0) {
+      setEditValue(doc.filename.slice(0, lastDotIdx));
+      setEditingExt(doc.filename.slice(lastDotIdx));
+    } else {
+      setEditValue(doc.filename);
+      const defaultExt = doc.modality === "video" ? ".mp4" : doc.modality === "audio" ? ".mp3" : ".pdf";
+      setEditingExt(defaultExt);
+    }
   };
 
   const handleSaveRename = async (docId: string) => {
@@ -72,15 +81,16 @@ export function DocumentSidebar({
       setEditingDocId(null);
       return;
     }
+    const fullFilename = editingExt ? `${trimmed}${editingExt}` : trimmed;
     const currentDoc = documents.find((d) => d.id === docId);
-    if (currentDoc && currentDoc.filename === trimmed) {
+    if (currentDoc && currentDoc.filename === fullFilename) {
       setEditingDocId(null);
       return;
     }
     setIsRenaming(true);
     try {
       if (onRenameDoc) {
-        await onRenameDoc(docId, trimmed);
+        await onRenameDoc(docId, fullFilename);
       }
     } catch (err) {
       console.error("Rename failed", err);
@@ -93,6 +103,7 @@ export function DocumentSidebar({
   const handleCancelEditing = () => {
     setEditingDocId(null);
     setEditValue("");
+    setEditingExt("");
   };
 
   const fileInputRefPdf = React.useRef<HTMLInputElement>(null);
@@ -113,12 +124,15 @@ export function DocumentSidebar({
     d.filename.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const getModalityIcon = (filename: string) => {
-    const ext = filename.split(".").pop()?.toLowerCase();
-    if (ext === "pdf") return <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />;
-    if (ext === "mp3" || ext === "wav") return <Volume2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />;
-    if (ext === "mp4") return <Video className="w-3.5 h-3.5 text-amber-600 shrink-0" />;
-    return <FileText className="w-3.5 h-3.5 text-gray-500 shrink-0" />;
+  const getModalityIcon = (doc: DocumentItem) => {
+    const m = doc.modality?.toLowerCase();
+    if (m === "video" || (!m && doc.filename.toLowerCase().endsWith(".mp4"))) {
+      return <Video className="w-3.5 h-3.5 text-amber-600 shrink-0" />;
+    }
+    if (m === "audio" || (!m && doc.filename.toLowerCase().match(/\.(mp3|wav|m4a)$/))) {
+      return <Volume2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />;
+    }
+    return <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />;
   };
 
   const getStatusIndicator = (status: string, docId: string) => {
@@ -364,30 +378,37 @@ export function DocumentSidebar({
                       className="flex items-center gap-1.5 flex-1 min-w-0 pr-1"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {getModalityIcon(doc.filename)}
-                      <input
-                        type="text"
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            handleSaveRename(doc.id);
-                          } else if (e.key === "Escape") {
-                            e.preventDefault();
-                            handleCancelEditing();
-                          }
-                        }}
-                        onBlur={() => handleSaveRename(doc.id)}
-                        disabled={isRenaming}
-                        autoFocus
-                        className="flex-1 min-w-0 bg-white border border-lens-teal text-ink font-sans text-xs px-1.5 py-0.5 rounded outline-none shadow-xs"
-                      />
+                      {getModalityIcon(doc)}
+                      <div className="flex items-center flex-1 min-w-0 bg-white border border-lens-teal rounded px-1.5 py-0.5 shadow-xs">
+                        <input
+                          type="text"
+                          value={editValue}
+                          onChange={(e) => setEditValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleSaveRename(doc.id);
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              handleCancelEditing();
+                            }
+                          }}
+                          onBlur={() => handleSaveRename(doc.id)}
+                          disabled={isRenaming}
+                          autoFocus
+                          className="flex-1 min-w-0 bg-transparent text-ink font-sans text-xs outline-none"
+                        />
+                        {editingExt && (
+                          <span className="font-mono text-[10px] text-ink-muted bg-cotton px-1 py-0.2 rounded border border-fog/60 shrink-0 select-none ml-1">
+                            {editingExt}
+                          </span>
+                        )}
+                      </div>
                       {isRenaming && <Loader2 className="w-3 h-3 animate-spin text-lens-teal shrink-0" />}
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 min-w-0 pr-2">
-                      {getModalityIcon(doc.filename)}
+                      {getModalityIcon(doc)}
                       <div className="min-w-0">
                         <span className="block truncate font-sans text-xs text-ink">
                           {doc.filename}
