@@ -8,6 +8,7 @@ import {
   Video,
   Plus,
   Trash2,
+  Pencil,
   RotateCw,
   Search,
   CheckCircle2,
@@ -25,6 +26,7 @@ interface DocumentSidebarProps {
   onSelectDoc: (doc: DocumentItem) => void;
   onNewDocClick: () => void;
   onDeleteDoc: (doc: DocumentItem) => void;
+  onRenameDoc?: (docId: string, newFilename: string) => Promise<void>;
   onRetryDoc: (docId: string) => void;
   retryingDocId: string | null;
   loadingDocs: boolean;
@@ -42,6 +44,7 @@ export function DocumentSidebar({
   onSelectDoc,
   onNewDocClick,
   onDeleteDoc,
+  onRenameDoc,
   onRetryDoc,
   retryingDocId,
   loadingDocs,
@@ -53,6 +56,44 @@ export function DocumentSidebar({
 }: DocumentSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [editingDocId, setEditingDocId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const [isRenaming, setIsRenaming] = useState(false);
+
+  const handleStartEditing = (e: React.MouseEvent, doc: DocumentItem) => {
+    e.stopPropagation();
+    setEditingDocId(doc.id);
+    setEditValue(doc.filename);
+  };
+
+  const handleSaveRename = async (docId: string) => {
+    const trimmed = editValue.trim();
+    if (!trimmed || isRenaming) {
+      setEditingDocId(null);
+      return;
+    }
+    const currentDoc = documents.find((d) => d.id === docId);
+    if (currentDoc && currentDoc.filename === trimmed) {
+      setEditingDocId(null);
+      return;
+    }
+    setIsRenaming(true);
+    try {
+      if (onRenameDoc) {
+        await onRenameDoc(docId, trimmed);
+      }
+    } catch (err) {
+      console.error("Rename failed", err);
+    } finally {
+      setIsRenaming(false);
+      setEditingDocId(null);
+    }
+  };
+
+  const handleCancelEditing = () => {
+    setEditingDocId(null);
+    setEditValue("");
+  };
 
   const fileInputRefPdf = React.useRef<HTMLInputElement>(null);
   const fileInputRefAudio = React.useRef<HTMLInputElement>(null);
@@ -308,6 +349,7 @@ export function DocumentSidebar({
                 <div
                   key={doc.id}
                   onClick={() => {
+                    if (editingDocId === doc.id) return;
                     onSelectDoc(doc);
                     onCloseMobile();
                   }}
@@ -317,29 +359,57 @@ export function DocumentSidebar({
                       : "hover:bg-cotton-subtle text-ink-muted hover:text-ink border-l-2 border-transparent"
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0 pr-2">
-                    {getModalityIcon(doc.filename)}
-                    <div className="min-w-0">
-                      <span className="block truncate font-sans text-xs text-ink">
-                        {doc.filename}
-                      </span>
-                      <span
-                        className={`block font-mono text-[10px] ${
-                          doc.status === "ready"
-                            ? "text-ink-faint"
-                            : doc.status === "failed"
-                            ? "text-status-failed font-medium"
-                            : "text-lens-teal font-medium"
-                        }`}
-                      >
-                        {doc.status === "ready"
-                          ? "Ready for Q&A"
-                          : doc.status === "failed"
-                          ? "Ingestion Failed"
-                          : "Analyzing..."}
-                      </span>
+                  {editingDocId === doc.id ? (
+                    <div
+                      className="flex items-center gap-1.5 flex-1 min-w-0 pr-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {getModalityIcon(doc.filename)}
+                      <input
+                        type="text"
+                        value={editValue}
+                        onChange={(e) => setEditValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleSaveRename(doc.id);
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            handleCancelEditing();
+                          }
+                        }}
+                        onBlur={() => handleSaveRename(doc.id)}
+                        disabled={isRenaming}
+                        autoFocus
+                        className="flex-1 min-w-0 bg-white border border-lens-teal text-ink font-sans text-xs px-1.5 py-0.5 rounded outline-none shadow-xs"
+                      />
+                      {isRenaming && <Loader2 className="w-3 h-3 animate-spin text-lens-teal shrink-0" />}
                     </div>
-                  </div>
+                  ) : (
+                    <div className="flex items-center gap-2 min-w-0 pr-2">
+                      {getModalityIcon(doc.filename)}
+                      <div className="min-w-0">
+                        <span className="block truncate font-sans text-xs text-ink">
+                          {doc.filename}
+                        </span>
+                        <span
+                          className={`block font-mono text-[10px] ${
+                            doc.status === "ready"
+                              ? "text-ink-faint"
+                              : doc.status === "failed"
+                              ? "text-status-failed font-medium"
+                              : "text-lens-teal font-medium"
+                          }`}
+                        >
+                          {doc.status === "ready"
+                            ? "Ready for Q&A"
+                            : doc.status === "failed"
+                            ? "Ingestion Failed"
+                            : "Analyzing..."}
+                        </span>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Actions & Status Indicator */}
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -359,6 +429,15 @@ export function DocumentSidebar({
                         <RotateCw className={`w-3 h-3 ${isRetrying ? "animate-spin" : ""}`} />
                       </button>
                     )}
+
+                    {/* Rename Action Button */}
+                    <button
+                      onClick={(e) => handleStartEditing(e, doc)}
+                      title="Rename document"
+                      className="p-1 text-ink-faint hover:text-lens-teal hover:bg-lens-teal-light rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    >
+                      <Pencil className="w-3 h-3" />
+                    </button>
 
                     {/* Delete Action Button */}
                     <button

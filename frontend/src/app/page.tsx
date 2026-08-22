@@ -199,6 +199,27 @@ export default function UnifiedShellPage() {
     }
   };
 
+  const handleRenameDocument = async (docId: string, newFilename: string) => {
+    try {
+      const res = await api.renameDocument(docId, newFilename);
+      // Optimistically update documents state array
+      setDocuments((prev) =>
+        prev.map((d) => (d.id === docId ? { ...d, filename: res.filename } : d))
+      );
+      // If the renamed document is active, update activeDoc too so header and breadcrumbs reflect the new name immediately
+      if (activeDoc?.id === docId) {
+        setActiveDoc((prev) => (prev ? { ...prev, filename: res.filename } : null));
+      }
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setUploadError(err.message);
+      } else {
+        setUploadError("Failed to rename document.");
+      }
+      throw err;
+    }
+  };
+
   if (authLoading) {
     return (
       <div className="min-h-screen bg-cotton flex items-center justify-center">
@@ -233,6 +254,7 @@ export default function UnifiedShellPage() {
           onSelectDoc={handleSelectDocument}
           onNewDocClick={handleResetActiveDoc}
           onDeleteDoc={(doc) => setDocToDelete(doc)}
+          onRenameDoc={handleRenameDocument}
           onRetryDoc={handleRetryDocument}
           retryingDocId={retryingDocId}
           loadingDocs={loadingDocs}

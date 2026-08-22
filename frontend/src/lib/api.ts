@@ -196,6 +196,20 @@ class ApiClient {
     return res.json();
   }
 
+  async renameDocument(documentId: string, filename: string): Promise<{ message: string; document_id: string; filename: string; status: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/upload/documents/${documentId}`, {
+      method: "PATCH",
+      headers: this.getHeaders(),
+      body: JSON.stringify({ filename }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to rename document" }));
+      throw new Error(err.detail || "Failed to rename document.");
+    }
+    return res.json();
+  }
+
   async deleteDocument(documentId: string): Promise<{ message: string; document_id: string }> {
     const res = await fetch(`${API_BASE_URL}/api/upload/documents/${documentId}`, {
       method: "DELETE",

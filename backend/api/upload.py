@@ -4,6 +4,7 @@ import logging
 import shutil
 import asyncio
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, BackgroundTasks
+from pydantic import BaseModel
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.db.session import get_db, AsyncSessionLocal
@@ -289,6 +290,49 @@ async def retry_document_processing(
     background_tasks.add_task(process_document_background, file_path, document_id)
 
     return {"message": "Retry processing initiated.", "document_id": document_id, "status": "processing"}
+
+
+class RenameDocumentRequest(BaseModel):
+    filename: str
+
+
+@router.patch("/documents/{document_id}")
+@router.patch("/{document_id}")
+async def rename_document(
+    document_id: str,
+    payload: RenameDocumentRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Rename a document:
+    1. Validate document ID format.
+    2. Check document existence and user ownership.
+    3. Update Document.filename column in Postgres.
+    """
+    try:
+        doc_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format")
+
+    doc = await db.get(Document, doc_uuid)
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    new_filename = payload.filename.strip()
+    if not new_filename:
+        raise HTTPException(status_code=400, detail="Filename cannot be empty")
+
+    doc.filename = new_filename
+    await db.commit()
+    await db.refresh(doc)
+
+    return {
+        "message": "Document renamed successfully",
+        "document_id": str(doc.id),
+        "filename": doc.filename,
+        "status": doc.status
+    }
 
 
 @router.delete("/documents/{document_id}")
