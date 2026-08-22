@@ -99,6 +99,7 @@ Phase 6 persistent 3-panel application shell (NotebookLM pattern) implemented an
 - Real `.mp4` video upload, live status polling, document switching, timestamp citations, and Source Viewer inspection verified end-to-end.
 - Source Viewer high-DPI PDF page rendering with multi-tier fuzzy highlight fallback (Tier 1 exact -> Tier 2 anchor n-gram -> Tier 3 sub-window -> clean zero-match) and IDOR multi-tenant security verified end-to-end (`c7c5841`).
 - Chat history resumption on mount: `GET /api/chat/history/{document_id}` restores existing messages, timestamps, and interactive citations upon selecting/reopening documents (`a6be7dd`).
+- Multi-turn conversation memory: `run_chat_pipeline` injects sliding-window chronological history (up to 3 full turns = 6 messages) into generation context, enabling user context retention, pronoun resolution, and follow-up disambiguation with active-session cache bypass (`99497ba`).
 
 REMAINING TODO / NEXT UP:
 1. Center panel Studio Empty State redesign — visual enhancement for first-time / unselected state.
