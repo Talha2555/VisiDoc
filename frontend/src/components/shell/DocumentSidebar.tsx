@@ -83,21 +83,21 @@ export function DocumentSidebar({
   const getStatusIndicator = (status: string, docId: string) => {
     if (retryingDocId === docId || status === "processing" || status === "uploaded") {
       return (
-        <span title="Ingesting..." className="flex items-center text-lens-teal">
-          <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+        <span title="Analyzing & Ingesting..." className="flex items-center text-lens-teal">
+          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
         </span>
       );
     }
     if (status === "failed") {
       return (
         <span title="Ingestion Failed" className="flex items-center text-status-failed">
-          <AlertCircle className="w-3 h-3 shrink-0" />
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
         </span>
       );
     }
     return (
-      <span title="Ready" className="flex items-center text-status-ready">
-        <CheckCircle2 className="w-3 h-3 shrink-0" />
+      <span title="Ready for Q&A" className="flex items-center text-status-ready">
+        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
       </span>
     );
   };
@@ -175,12 +175,10 @@ export function DocumentSidebar({
               className="w-full flex items-center justify-between py-2 px-3 bg-lens-teal hover:bg-lens-teal-dark disabled:opacity-75 text-white rounded text-xs font-medium transition-all shadow-xs cursor-pointer active:scale-[0.98]"
             >
               <div className="flex items-center gap-1.5">
-                {isUploading ? (
+                {isUploading && (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5" />
                 )}
-                <span>{isUploading ? "Uploading File..." : "+ New Document"}</span>
+                <span>{isUploading ? "Uploading..." : "New Document"}</span>
               </div>
               <span className="text-[10px] opacity-75 font-mono">▼</span>
             </button>
@@ -307,8 +305,20 @@ export function DocumentSidebar({
                       <span className="block truncate font-sans text-xs text-ink">
                         {doc.filename}
                       </span>
-                      <span className="block font-mono text-[10px] text-ink-faint">
-                        {doc.status === "ready" ? "Ready for Q&A" : doc.status}
+                      <span
+                        className={`block font-mono text-[10px] ${
+                          doc.status === "ready"
+                            ? "text-ink-faint"
+                            : doc.status === "failed"
+                            ? "text-status-failed font-medium"
+                            : "text-lens-teal font-medium"
+                        }`}
+                      >
+                        {doc.status === "ready"
+                          ? "Ready for Q&A"
+                          : doc.status === "failed"
+                          ? "Ingestion Failed"
+                          : "Analyzing..."}
                       </span>
                     </div>
                   </div>
