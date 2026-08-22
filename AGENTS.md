@@ -97,8 +97,11 @@ Phase 6 persistent 3-panel application shell (NotebookLM pattern) implemented an
 - Document-specific suggested questions with on-demand DB backfill and loading skeleton verified (`4c88f77`).
 - Balanced Multimodal Retrieval with visual slot guarantees implemented and verified across both video and speech media (`f281fe2`).
 - Real `.mp4` video upload, live status polling, document switching, timestamp citations, and Source Viewer inspection verified end-to-end.
+- Source Viewer high-DPI PDF page rendering with multi-tier fuzzy highlight fallback (Tier 1 exact -> Tier 2 anchor n-gram -> Tier 3 sub-window -> clean zero-match) and IDOR multi-tenant security verified end-to-end (`c7c5841`).
+- Chat history resumption on mount: `GET /api/chat/history/{document_id}` restores existing messages, timestamps, and interactive citations upon selecting/reopening documents (`a6be7dd`).
 
 REMAINING TODO / NEXT UP:
 1. Center panel Studio Empty State redesign — visual enhancement for first-time / unselected state.
 2. Full click-through polish of any remaining secondary interactive elements in the shell.
+
 
