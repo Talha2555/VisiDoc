@@ -118,7 +118,10 @@ export function DocumentSidebar({
           </div>
 
           <button
-            onClick={onNewDocClick}
+            onClick={() => {
+              onNewDocClick();
+              onCloseMobile();
+            }}
             className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs cursor-pointer active:scale-[0.98]"
           >
             <Plus className="w-3.5 h-3.5" />
