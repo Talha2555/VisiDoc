@@ -157,27 +157,60 @@ async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_c
 
     ls.set_run_metadata(cache_status="miss")
 
-    # RAG setup
+    # RAG setup: Balanced Multimodal Retrieval
     vector_store = get_vector_store()
     
-    retriever = vector_store.as_retriever(
-        search_kwargs={
-            "k": 5,
-            "filter": models.Filter(
-                must=[
-                    models.FieldCondition(
-                        key="metadata.document_id",
-                        match=models.MatchValue(value=document_id),
-                    )
-                ]
+    # Step 1: Base search across all chunks for this document
+    base_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="metadata.document_id",
+                match=models.MatchValue(value=document_id),
             )
-        }
+        ]
     )
+    all_results = vector_store.similarity_search(query, k=6, filter=base_filter)
+    
+    text_chunks = [d for d in all_results if d.metadata.get("type") not in ["image", "video_frame"]]
+    visual_chunks = [d for d in all_results if d.metadata.get("type") in ["image", "video_frame"]]
+    
+    # Step 2: If visual chunks are available in the document but were crowded out, retrieve top visual chunks
+    if len(visual_chunks) < 2:
+        visual_filter = models.Filter(
+            must=[
+                models.FieldCondition(key="metadata.document_id", match=models.MatchValue(value=document_id)),
+                models.Filter(
+                    should=[
+                        models.FieldCondition(key="metadata.type", match=models.MatchValue(value="image")),
+                        models.FieldCondition(key="metadata.type", match=models.MatchValue(value="video_frame")),
+                    ]
+                )
+            ]
+        )
+        try:
+            extra_visual = vector_store.similarity_search(query, k=2, filter=visual_filter)
+            for vd in extra_visual:
+                if not any(vd.page_content == existing.page_content for existing in visual_chunks):
+                    visual_chunks.append(vd)
+        except Exception as e:
+            print(f"WARNING: Visual filter search error: {e}", flush=True)
+            
+    # Combine: allocate up to 4 text/audio slots + up to 2 visual slots
+    if visual_chunks:
+        docs = text_chunks[:4] + visual_chunks[:2]
+    else:
+        # Graceful fallback for text-only or audio-only documents
+        docs = all_results[:6]
+        
+    text_count = sum(1 for d in docs if d.metadata.get("type") not in ["image", "video_frame"])
+    visual_count = sum(1 for d in docs if d.metadata.get("type") in ["image", "video_frame"])
+    print(
+        f"INFO: BALANCED RETRIEVAL: Doc {document_id} | Total: {len(docs)} (Text/Audio: {text_count}, Visual: {visual_count}) | Query: '{query}'",
+        flush=True
+    )
+    ls.set_run_metadata(retrieved_text_count=text_count, retrieved_visual_count=visual_count)
     
     llm = get_llm()
-    
-    # 1. Retrieve raw documents
-    docs = retriever.invoke(query)
     
     # 2. Extract citations
     citations_list = []
