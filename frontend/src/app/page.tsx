@@ -35,12 +35,23 @@ export default function UnifiedShellPage() {
   // Auto-collapse sidebar and source viewer on mobile/tablet viewports
   useEffect(() => {
     if (typeof window !== "undefined") {
-      if (window.innerWidth < 1024) {
-        setIsSidebarOpen(false);
-        setIsSourceViewerOpen(false);
-      } else {
-        setIsSidebarOpen(true);
-      }
+      const handleResize = () => {
+        if (window.innerWidth < 1024) {
+          setIsSidebarOpen(false);
+          setIsSourceViewerOpen(false);
+        } else {
+          setIsSidebarOpen(true);
+        }
+      };
+      handleResize();
+      window.addEventListener("resize", handleResize);
+      return () => window.removeEventListener("resize", handleResize);
+    }
+  }, []);
+
+  const handleCloseMobile = useCallback(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setIsSidebarOpen(false);
     }
   }, []);
 
@@ -227,7 +238,7 @@ export default function UnifiedShellPage() {
           loadingDocs={loadingDocs}
           onRefreshDocs={fetchDocuments}
           isOpen={isSidebarOpen}
-          onCloseMobile={() => setIsSidebarOpen(false)}
+          onCloseMobile={handleCloseMobile}
         />
 
         {/* Center Panel: Studio Empty State (no active doc) OR Chat Workspace (active doc) */}
