@@ -83,21 +83,39 @@ export function DocumentSidebar({
   const getStatusIndicator = (status: string, docId: string) => {
     if (retryingDocId === docId || status === "processing" || status === "uploaded") {
       return (
-        <span title="Analyzing & Ingesting..." className="flex items-center text-lens-teal">
-          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+        <span
+          title="Analyzing & Ingesting..."
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-cotton border border-fog text-lens-teal shrink-0"
+        >
+          <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
+          <span className="font-mono text-[9px] uppercase tracking-wider font-semibold">
+            Analyzing
+          </span>
         </span>
       );
     }
     if (status === "failed") {
       return (
-        <span title="Ingestion Failed" className="flex items-center text-status-failed">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+        <span
+          title="Ingestion Failed"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FEE2E2] text-status-failed border border-[#FECACA] shrink-0"
+        >
+          <AlertCircle className="w-2.5 h-2.5 shrink-0" />
+          <span className="font-mono text-[9px] uppercase tracking-wider font-semibold">
+            Failed
+          </span>
         </span>
       );
     }
     return (
-      <span title="Ready for Q&A" className="flex items-center text-status-ready">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+      <span
+        title="Ready for Q&A"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#E0F2F1] text-lens-teal border border-[#B2DFDB] shrink-0"
+      >
+        <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+        <span className="font-mono text-[9px] uppercase tracking-wider font-semibold">
+          Ready
+        </span>
       </span>
     );
   };

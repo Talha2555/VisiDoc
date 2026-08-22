@@ -229,30 +229,90 @@ export function StudioEmptyState({
           </div>
         </div>
 
-        {/* Recent Documents Quick Picks */}
+        {/* Recent Documents Quick Picks - Stitch Component Design */}
         {recentDocuments.length > 0 && (
-          <div className="bg-white border border-fog rounded-md p-5 shadow-xs">
-            <h4 className="font-serif font-semibold text-sm text-ink mb-3">
-              Recent Documents in Library
-            </h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {recentDocuments.slice(0, 4).map((doc) => (
-                <button
-                  key={doc.id}
-                  onClick={() => onSelectDocument(doc)}
-                  className="flex items-center justify-between p-3 rounded bg-cotton hover:bg-lens-teal-light border border-fog hover:border-lens-teal transition-all text-left group cursor-pointer"
-                >
-                  <div className="min-w-0 pr-2">
-                    <span className="block font-sans text-xs text-ink font-medium truncate group-hover:text-lens-teal">
-                      {doc.filename}
-                    </span>
-                    <span className="block font-mono text-[10px] text-ink-faint">
-                      Status: {doc.status}
-                    </span>
+          <div className="bg-white border border-fog rounded-md p-6 shadow-xs">
+            <div className="flex items-center justify-between mb-4 border-b border-cotton pb-3">
+              <div>
+                <h4 className="font-serif font-semibold text-base text-ink">
+                  Recent Documents in Library
+                </h4>
+                <p className="font-sans text-xs text-ink-muted mt-0.5">
+                  Select an existing document to resume citation-grounded inquiry.
+                </p>
+              </div>
+              <span className="font-mono text-[11px] text-ink-muted bg-cotton px-2 py-0.5 rounded border border-fog">
+                {recentDocuments.length} Total
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {recentDocuments.slice(0, 4).map((doc, idx) => {
+                const ext = doc.filename.split(".").pop()?.toUpperCase() || "DOC";
+                const isPdf = ext === "PDF";
+                const isAudio = ext === "MP3" || ext === "WAV";
+                const isVideo = ext === "MP4";
+
+                return (
+                  <div
+                    key={doc.id}
+                    onClick={() => onSelectDocument(doc)}
+                    className="bg-white border border-fog hover:border-lens-teal rounded-sm p-4 flex flex-col justify-between group relative overflow-hidden transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-md hover:bg-cotton/60 active:scale-[0.99] text-left"
+                  >
+                    <div>
+                      <div className="flex justify-between items-start mb-2.5">
+                        <span className="font-mono text-[11px] font-semibold text-citation-gold uppercase tracking-wider">
+                          DOC-{idx + 1 < 10 ? `0${idx + 1}` : idx + 1} • .{ext}
+                        </span>
+
+                        {/* Stitch Status Indicator Pill */}
+                        {doc.status === "processing" || doc.status === "uploaded" ? (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cotton border border-fog text-ink/70 shrink-0">
+                            <Loader2 className="w-3 h-3 animate-spin text-lens-teal" />
+                            <span className="font-mono text-[10px] uppercase font-medium tracking-wider text-lens-teal">
+                              Analyzing...
+                            </span>
+                          </div>
+                        ) : doc.status === "failed" ? (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEE2E2] text-status-failed border border-[#FECACA] shrink-0">
+                            <AlertCircle className="w-3 h-3 text-status-failed" />
+                            <span className="font-mono text-[10px] uppercase font-medium tracking-wider text-status-failed">
+                              Failed
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E0F2F1] text-lens-teal border border-[#B2DFDB] shrink-0">
+                            <CheckCircle2 className="w-3 h-3 text-lens-teal" />
+                            <span className="font-mono text-[10px] uppercase font-medium tracking-wider text-lens-teal">
+                              Ready
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <h5 className="font-serif text-sm md:text-[15px] font-semibold text-ink leading-snug group-hover:text-lens-teal transition-colors line-clamp-1 mb-1">
+                        {doc.filename}
+                      </h5>
+                      <p className="font-sans text-xs text-ink-muted line-clamp-2 leading-relaxed">
+                        {isPdf
+                          ? "Full-text extraction, OCR parsing, and Gemini Vision figure summaries."
+                          : isAudio
+                          ? "Whisper speech-to-text transcription with timestamped citations."
+                          : isVideo
+                          ? "Keyframe visual extraction aligned with audio transcription."
+                          : "Multimodal document vectorized in Qdrant store."}
+                      </p>
+                    </div>
+
+                    <div className="mt-3.5 pt-2.5 border-t border-cotton flex items-center justify-between text-[11px] font-mono text-ink-muted">
+                      <span>{doc.created_at ? new Date(doc.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "Active"}</span>
+                      <span className="inline-flex items-center gap-1 text-lens-teal font-medium group-hover:translate-x-0.5 transition-transform">
+                        Open <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-ink-faint group-hover:text-lens-teal group-hover:translate-x-0.5 transition-all shrink-0" />
-                </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
