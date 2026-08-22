@@ -37,21 +37,45 @@ export function ChatWorkspace({
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Fetch full status and cached suggested queries when active document changes
+  // Fetch full status, cached suggested queries, and chat history when active document changes
   useEffect(() => {
     let isMounted = true;
     setMessages([]);
     setLoadingDetails(true);
     setDetailsError(null);
 
-    const fetchDetails = async () => {
+    const fetchDetailsAndHistory = async () => {
       try {
-        const data = await api.getDocumentStatus(document.id);
+        const [statusData, historyData] = await Promise.all([
+          api.getDocumentStatus(document.id),
+          api.getChatHistory(document.id).catch((err) => {
+            console.warn("Failed to load chat history:", err);
+            return [] as ChatMessage[];
+          }),
+        ]);
+
         if (isMounted) {
-          setDocDetails(data);
-          if (data.status !== "ready") {
+          setDocDetails(statusData);
+          if (historyData && historyData.length > 0) {
+            setMessages(historyData);
+            // If there's a recent AI message with citations and no citation selected yet, open first citation
+            const lastAiMsgWithCits = [...historyData].reverse().find((m) => m.role === "ai" && m.citations && m.citations.length > 0);
+            if (lastAiMsgWithCits && lastAiMsgWithCits.citations && lastAiMsgWithCits.citations.length > 0) {
+              const cit = lastAiMsgWithCits.citations[0];
+              const isTimestamp = cit.includes(":");
+              onSelectCitation({
+                label: isTimestamp ? `Timestamp ${cit}` : `Page ${cit}`,
+                contextText: `Referenced content from citation [${cit}].`,
+                pageNumber: !isTimestamp ? cit : undefined,
+                timestamp: isTimestamp ? cit : undefined,
+                messageId: lastAiMsgWithCits.id,
+              });
+            }
+          }
+
+          if (statusData.status !== "ready") {
             setDetailsError(
-              `Document is currently ${data.status}. Chat is available once status reaches Ready.`
+              `Document is currently ${statusData.status}. Chat is available once status reaches Ready.`
             );
           }
         }
@@ -65,7 +89,7 @@ export function ChatWorkspace({
       }
     };
 
-    fetchDetails();
+    fetchDetailsAndHistory();
     return () => {
       isMounted = false;
     };

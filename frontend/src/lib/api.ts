@@ -225,6 +225,31 @@ class ApiClient {
     return res.json();
   }
 
+  async getChatHistory(documentId: string): Promise<ChatMessage[]> {
+    const res = await fetch(`${API_BASE_URL}/api/chat/history/${documentId}`, {
+      method: "GET",
+      headers: this.getHeaders(),
+    });
+
+    if (!res.ok) {
+      if (res.status === 401) throw new Error("Unauthorized");
+      if (res.status === 404) return [];
+      throw new Error("Failed to fetch chat history");
+    }
+
+    const data = await res.json();
+    return data.map((msg: { id: string; role: "user" | "ai"; content: string; citations?: string[]; created_at?: string | null }) => ({
+      id: msg.id,
+      role: msg.role,
+      content: msg.content,
+      citations: msg.citations || [],
+      retrieved_contexts: [],
+      timestamp: msg.created_at
+        ? new Date(msg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        : "",
+    }));
+  }
+
   async fetchDocumentPageBlob(documentId: string, pageNumber: number, highlight?: string): Promise<Blob> {
     const url = new URL(`${API_BASE_URL}/api/upload/documents/${documentId}/pages/${pageNumber}`);
     if (highlight) {

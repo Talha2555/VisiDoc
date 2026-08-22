@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from backend.db.session import get_db
 from backend.db.models import User, Document, ChatHistory
 from backend.api.auth import get_current_user
@@ -342,3 +343,71 @@ async def chat_with_document(
         citations=citations,
         retrieved_contexts=retrieved_contexts
     )
+
+
+class ChatHistoryMessage(BaseModel):
+    id: str
+    role: str
+    content: str
+    citations: list[str] = []
+    created_at: str | None = None
+
+
+@router.get("/history/{document_id}", response_model=list[ChatHistoryMessage])
+async def get_chat_history(
+    document_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Retrieve stored chat history messages for a specific document.
+    - Security: Authenticates user, verifies document ownership.
+    - Preserves message ordering (chronological).
+    - Extracts inline citation metadata so citations remain interactive on reload.
+    """
+    import re
+
+    try:
+        doc_uuid = uuid.UUID(document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format")
+
+    doc = await db.get(Document, doc_uuid)
+    if not doc or doc.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    result = await db.execute(
+        select(ChatHistory)
+        .where(ChatHistory.document_id == doc_uuid)
+        .order_by(ChatHistory.created_at.asc())
+    )
+    rows = result.scalars().all()
+
+    messages = []
+    for r in rows:
+        citations = []
+        if r.role == "ai":
+            raw_cits = re.findall(
+                r'\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
+                r.message,
+                flags=re.IGNORECASE
+            )
+            seen = set()
+            for pg_match, ts_match in raw_cits:
+                val = pg_match or ts_match
+                if val and val not in seen:
+                    seen.add(val)
+                    citations.append(val)
+
+        messages.append(
+            ChatHistoryMessage(
+                id=str(r.id),
+                role=r.role,
+                content=r.message,
+                citations=citations,
+                created_at=r.created_at.isoformat() if r.created_at else None
+            )
+        )
+
+    return messages
+
