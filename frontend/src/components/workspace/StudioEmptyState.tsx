@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 
 import {
   FileText,
@@ -12,6 +12,8 @@ import {
   AlertCircle,
   Sparkles,
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { DocumentItem } from "@/lib/api";
 
@@ -35,6 +37,7 @@ export function StudioEmptyState({
   recentDocuments,
   onSelectDocument,
 }: StudioEmptyStateProps) {
+  const [showAll, setShowAll] = useState(false);
   const fileInputRefPdf = useRef<HTMLInputElement>(null);
   const fileInputRefAudio = useRef<HTMLInputElement>(null);
   const fileInputRefVideo = useRef<HTMLInputElement>(null);
@@ -242,12 +245,14 @@ export function StudioEmptyState({
                 </p>
               </div>
               <span className="font-mono text-[11px] text-ink-muted bg-cotton px-2 py-0.5 rounded border border-fog">
-                {recentDocuments.length} Total
+                {recentDocuments.length > 4 && !showAll
+                  ? `Showing 4 of ${recentDocuments.length}`
+                  : `${recentDocuments.length} Total`}
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {recentDocuments.slice(0, 4).map((doc, idx) => {
+              {(showAll ? recentDocuments : recentDocuments.slice(0, 4)).map((doc, idx) => {
                 const ext = doc.filename.split(".").pop()?.toUpperCase() || "DOC";
                 const isPdf = ext === "PDF";
                 const isAudio = ext === "MP3" || ext === "WAV";
@@ -314,6 +319,27 @@ export function StudioEmptyState({
                 );
               })}
             </div>
+
+            {/* Scalable View All / Show Fewer Expand Action */}
+            {recentDocuments.length > 4 && (
+              <div className="mt-4 pt-3.5 border-t border-cotton flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAll(!showAll)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm bg-cotton hover:bg-lens-teal-light text-lens-teal border border-fog hover:border-lens-teal font-sans text-xs font-medium transition-all cursor-pointer shadow-2xs"
+                >
+                  {showAll ? (
+                    <>
+                      Show Fewer <ChevronUp className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      View All ({recentDocuments.length}) Documents <ChevronDown className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
