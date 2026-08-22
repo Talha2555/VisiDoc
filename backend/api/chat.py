@@ -44,17 +44,24 @@ def get_llm():
     )
 
 @traceable(run_type="chain", name="VisiDoc Chat Pipeline")
-async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_cache: bool = False) -> tuple[str, list[str], list[str]]:
+async def run_chat_pipeline(
+    document_id: str,
+    query: str,
+    user_id: str,
+    bypass_cache: bool = False,
+    history_turns: list[dict] = None
+) -> tuple[str, list[str], list[str]]:
     t0 = time.time()
+    history_turns = history_turns or []
+    has_history = len(history_turns) > 0
     
-    # 1. Exact String Cache (L1 Cache)
-    # This completely skips the Gemini Embedding API latency
+    # 1. Exact String Cache (L1 Cache) - only applicable for cold queries without active history context
     query_hash = hashlib.sha256(query.encode()).hexdigest()
     exact_cache_key = f"exact_cache:{document_id}:{query_hash}"
     
     redis_client = redis_async.from_url(settings.REDIS_URL)
     
-    if not bypass_cache:
+    if not bypass_cache and not has_history:
         try:
             print(f"DEBUG: exact_cache_key = {exact_cache_key}", flush=True)
             exact_match = await redis_client.get(exact_cache_key)
@@ -78,7 +85,7 @@ async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_c
         except Exception as e:
             print(f"WARNING: Exact Cache lookup error: {e}", flush=True)
 
-    # 2. Semantic Cache (L2 Cache)
+    # 2. Semantic Cache (L2 Cache) - only applicable for cold queries without active history context
     embeddings = get_embeddings()
     
     cache_store = Redis(
@@ -91,7 +98,7 @@ async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_c
         },
     )
     
-    if not bypass_cache:
+    if not bypass_cache and not has_history:
         try:
             from redis.exceptions import ResponseError
             try:
@@ -156,7 +163,7 @@ async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_c
         except Exception as e:
             print(f"WARNING: Semantic Cache lookup error (proceeding with generation): {e}", flush=True)
 
-    ls.set_run_metadata(cache_status="miss")
+    ls.set_run_metadata(cache_status="miss" if not has_history else "bypassed_history_context")
 
     # RAG setup: Balanced Multimodal Retrieval
     vector_store = get_vector_store()
@@ -206,10 +213,10 @@ async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_c
     text_count = sum(1 for d in docs if d.metadata.get("type") not in ["image", "video_frame"])
     visual_count = sum(1 for d in docs if d.metadata.get("type") in ["image", "video_frame"])
     print(
-        f"INFO: BALANCED RETRIEVAL: Doc {document_id} | Total: {len(docs)} (Text/Audio: {text_count}, Visual: {visual_count}) | Query: '{query}'",
+        f"INFO: BALANCED RETRIEVAL: Doc {document_id} | Total: {len(docs)} (Text/Audio: {text_count}, Visual: {visual_count}) | History turns: {len(history_turns)} | Query: '{query}'",
         flush=True
     )
-    ls.set_run_metadata(retrieved_text_count=text_count, retrieved_visual_count=visual_count)
+    ls.set_run_metadata(retrieved_text_count=text_count, retrieved_visual_count=visual_count, history_turn_count=len(history_turns))
     
     llm = get_llm()
     
@@ -244,22 +251,30 @@ async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_c
     context_text = "\n\n".join(context_texts)
     
     system_prompt = (
-        "You are an expert AI research assistant answering questions based on the provided document context.\n\n"
+        "You are an expert AI research assistant answering questions based on the provided document context and conversation history.\n\n"
         "Guidelines:\n"
         "- Synthesize and explain in your own words rather than restating the document's structure, section headers, or bullet points verbatim.\n"
         "- Prioritize explaining WHY something matters and how concepts connect, not just listing what the document says.\n"
         "- Keep your response concise — favor a tight, high-signal synthesis over an exhaustive point-by-point restatement, unless the user explicitly asks for a detailed breakdown.\n"
-        "- Ground your answer strictly in the provided context. If the context does not contain sufficient information to answer the question, state that you do not know.\n\n"
-        f"Context:\n{context_text}"
+        "- Ground your answers strictly in the provided document context. If the document context does not contain sufficient information, state that you do not know.\n"
+        "- Use the prior conversation turns to resolve pronouns, references, follow-ups, and user context within this research session.\n\n"
+        f"Document Context:\n{context_text}"
     )
     
-    from langchain_core.messages import SystemMessage, HumanMessage
+    from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
     human_content = [{"type": "text", "text": query}] + images_content
     
-    messages = [
-        SystemMessage(content=system_prompt),
-        HumanMessage(content=human_content)
-    ]
+    messages = [SystemMessage(content=system_prompt)]
+    
+    # Inject prior conversation turns chronologically (oldest to newest)
+    for turn in history_turns:
+        if turn.get("role") == "user":
+            messages.append(HumanMessage(content=turn.get("content", "")))
+        elif turn.get("role") == "ai":
+            messages.append(AIMessage(content=turn.get("content", "")))
+            
+    # Append current turn
+    messages.append(HumanMessage(content=human_content))
     
     response_content = llm.invoke(messages).content
     
@@ -274,25 +289,25 @@ async def run_chat_pipeline(document_id: str, query: str, user_id: str, bypass_c
     else:
         answer = str(response_content)
     
-    # Update Exact Cache
-    try:
-        cache_payload = json.dumps({"answer": answer, "citations": citations})
-        await redis_client.set(exact_cache_key, cache_payload)
-    except Exception as e:
-        print(f"WARNING: Failed to update Exact Cache: {e}", flush=True)
+    # Update Exact & Semantic Cache only if standalone (no prior conversation history)
+    if not has_history:
+        try:
+            cache_payload = json.dumps({"answer": answer, "citations": citations})
+            await redis_client.set(exact_cache_key, cache_payload)
+        except Exception as e:
+            print(f"WARNING: Failed to update Exact Cache: {e}", flush=True)
 
-    # Update Semantic Cache
-    try:
-        cache_store.add_texts(
-            texts=[query],
-            metadatas=[{
-                "document_id": document_id,
-                "answer": answer,
-                "citations": json.dumps(citations)
-            }]
-        )
-    except Exception as e:
-        print(f"WARNING: Failed to update Semantic Cache: {e}", flush=True)
+        try:
+            cache_store.add_texts(
+                texts=[query],
+                metadatas=[{
+                    "document_id": document_id,
+                    "answer": answer,
+                    "citations": json.dumps(citations)
+                }]
+            )
+        except Exception as e:
+            print(f"WARNING: Failed to update Semantic Cache: {e}", flush=True)
 
     return answer, citations, [doc.page_content for doc in docs]
 
@@ -304,12 +319,28 @@ async def chat_with_document(
     db: AsyncSession = Depends(get_db)
 ):
     # Verify document belongs to user and is ready
-    doc = await db.get(Document, uuid.UUID(request.document_id))
+    try:
+        doc_uuid = uuid.UUID(request.document_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format")
+
+    doc = await db.get(Document, doc_uuid)
     if not doc or doc.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Document not found.")
     if doc.status != "ready":
         raise HTTPException(status_code=400, detail="Document is not ready for querying.")
     
+    # Fetch prior conversation history for this document (up to 6 rows = 3 full turns)
+    history_res = await db.execute(
+        select(ChatHistory)
+        .where(ChatHistory.document_id == doc.id)
+        .order_by(ChatHistory.created_at.desc())
+        .limit(6)
+    )
+    # Order chronologically: oldest to newest
+    recent_history_rows = list(reversed(history_res.scalars().all()))
+    history_turns = [{"role": r.role, "content": r.message} for r in recent_history_rows]
+
     # Save user query to chat history
     user_msg = ChatHistory(
         user_id=current_user.id,
@@ -320,12 +351,13 @@ async def chat_with_document(
     db.add(user_msg)
     await db.commit()
 
-    # Call the traceable pipeline
+    # Call the traceable pipeline with chronological conversation history
     answer, citations, retrieved_contexts = await run_chat_pipeline(
         document_id=request.document_id,
         query=request.query,
         user_id=str(current_user.id),
-        bypass_cache=request.bypass_cache
+        bypass_cache=request.bypass_cache,
+        history_turns=history_turns
     )
 
     # Save AI response to chat history
