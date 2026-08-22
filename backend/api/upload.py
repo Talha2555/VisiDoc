@@ -218,6 +218,29 @@ async def get_document_status(
             suggested_list = json.loads(doc.suggested_queries)
         except Exception:
             suggested_list = None
+    elif doc.status == "ready":
+        try:
+            from backend.db.vector_store import get_qdrant_client, COLLECTION_NAME
+            from backend.pipelines.suggested_queries import generate_suggested_queries
+            from qdrant_client.http import models
+
+            qdrant = get_qdrant_client()
+            search_res = qdrant.scroll(
+                collection_name=COLLECTION_NAME,
+                scroll_filter=models.Filter(
+                    must=[models.FieldCondition(key="metadata.document_id", match=models.MatchValue(value=str(doc.id)))]
+                ),
+                limit=4,
+                with_payload=True
+            )
+            points = search_res[0] if search_res else []
+            sample_text = "\n\n".join([p.payload.get("page_content", "") for p in points if p.payload]) if points else doc.filename
+            suggested_list = await asyncio.to_thread(generate_suggested_queries, sample_text, doc.filename)
+            doc.suggested_queries = json.dumps(suggested_list)
+            await db.commit()
+        except Exception as e:
+            logger.warning(f"On-demand suggested queries generation failed for {doc.id}: {e}")
+            suggested_list = None
 
     return {
         "document_id": str(doc.id),

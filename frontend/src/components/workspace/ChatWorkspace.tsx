@@ -230,17 +230,25 @@ export function ChatWorkspace({
                 <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint text-left">
                   Suggested Questions
                 </span>
-                {promptStarters.map((starter, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => handleSendMessage(starter)}
-                    disabled={document.status !== "ready" || isSending}
-                    className="text-left font-sans text-xs text-ink p-3 bg-white border border-fog rounded-sm hover:border-lens-teal hover:bg-cotton-subtle transition-all active:scale-[0.99] flex items-center justify-between group disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
-                  >
-                    <span className="leading-snug pr-2">{starter}</span>
-                    <ChevronRight className="w-3.5 h-3.5 text-ink-faint group-hover:text-lens-teal group-hover:translate-x-0.5 transition-all shrink-0" />
-                  </button>
-                ))}
+                {loadingDetails ? (
+                  <div className="space-y-2 w-full">
+                    <div className="h-11 bg-cotton rounded border border-fog/60 animate-pulse" />
+                    <div className="h-11 bg-cotton rounded border border-fog/60 animate-pulse" />
+                    <div className="h-11 bg-cotton rounded border border-fog/60 animate-pulse" />
+                  </div>
+                ) : (
+                  promptStarters.map((starter, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => handleSendMessage(starter)}
+                      disabled={document.status !== "ready" || isSending}
+                      className="text-left font-sans text-xs text-ink p-3 bg-white border border-fog rounded-sm hover:border-lens-teal hover:bg-cotton-subtle transition-all active:scale-[0.99] flex items-center justify-between group disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                    >
+                      <span className="leading-snug pr-2">{starter}</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-ink-faint group-hover:text-lens-teal group-hover:translate-x-0.5 transition-all shrink-0" />
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           )}
