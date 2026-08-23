@@ -320,7 +320,7 @@ export function ChatWorkspace({
       >
         <div className="max-w-[760px] mx-auto flex flex-col gap-8">
           {/* Session Banner */}
-          <div className="border-b border-fog pb-5 text-center">
+          <div className="border-b border-fog pb-5 text-center flex flex-col items-center gap-1.5">
             <p className="font-mono text-xs text-ink-muted">
               {isComparison ? (
                 <>
@@ -337,6 +337,11 @@ export function ChatWorkspace({
                 </>
               )}
             </p>
+            {isComparison && comparisonDocuments.length >= 3 && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cotton-subtle border border-fog text-[10px] font-mono text-ink-muted">
+                Context budget: ~{Math.max(2, Math.floor(8 / comparisonDocuments.length))} chunks per document
+              </span>
+            )}
           </div>
 
           {/* Empty State Prompt Starters */}

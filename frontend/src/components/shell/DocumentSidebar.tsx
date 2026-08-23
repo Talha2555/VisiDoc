@@ -539,6 +539,12 @@ export function DocumentSidebar({
               <Sparkles className="w-3.5 h-3.5" />
               <span>Compare Selected ({selectedDocIds.length})</span>
             </button>
+
+            {selectedDocIds.length >= 3 && (
+              <p className="font-mono text-[10px] text-ink-muted text-center pt-0.5 leading-tight">
+                Context budget: ~{Math.max(2, Math.floor(8 / selectedDocIds.length))} chunks/doc
+              </p>
+            )}
           </div>
         )}
       </aside>
