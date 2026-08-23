@@ -316,9 +316,9 @@ export function ChatWorkspace({
       {/* Scrollable Conversation Feed */}
       <div
         ref={chatContainerRef}
-        className="flex-1 overflow-y-auto px-4 md:px-8 py-6 md:py-10 scroll-smooth pb-36"
+        className="flex-1 overflow-y-auto px-3 sm:px-6 md:px-8 py-5 md:py-10 scroll-smooth pb-56 md:pb-48"
       >
-        <div className="max-w-[760px] mx-auto flex flex-col gap-8">
+        <div className="max-w-[760px] mx-auto flex flex-col gap-6 md:gap-8">
           {/* Session Banner */}
           <div className="border-b border-fog pb-5 text-center flex flex-col items-center gap-1.5">
             <p className="font-mono text-xs text-ink-muted">
@@ -377,10 +377,10 @@ export function ChatWorkspace({
                       key={idx}
                       onClick={() => handleSendMessage(starter)}
                       disabled={!!detailsError || isSending}
-                      className="text-left font-sans text-xs text-ink p-3 bg-white border border-fog rounded-sm hover:border-lens-teal hover:bg-cotton-subtle transition-all active:scale-[0.99] flex items-center justify-between group disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
+                      className="w-full text-left p-3 rounded bg-white hover:bg-lens-teal-light/40 border border-fog hover:border-lens-teal/40 transition-all font-sans text-xs text-ink flex items-center justify-between group shadow-2xs cursor-pointer active:scale-[0.99] disabled:opacity-50"
                     >
-                      <span className="leading-snug pr-2">{starter}</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-ink-faint group-hover:text-lens-teal group-hover:translate-x-0.5 transition-all shrink-0" />
+                      <span className="line-clamp-2 leading-relaxed">{starter}</span>
+                      <ArrowUp className="w-3.5 h-3.5 text-ink-muted group-hover:text-lens-teal shrink-0 ml-2 rotate-45 group-hover:rotate-0 transition-transform" />
                     </button>
                   ))
                 )}
@@ -558,22 +558,22 @@ export function ChatWorkspace({
             </div>
           )}
           {/* Bottom Spacer Anchor to ensure the last response line and citations are never overlapped by the sticky input bar */}
-          <div ref={bottomAnchorRef} className="h-44 md:h-48 shrink-0" aria-hidden="true" />
+          <div ref={bottomAnchorRef} className="h-60 md:h-48 shrink-0" aria-hidden="true" />
         </div>
       </div>
 
       {/* Sticky Bottom Input Bar */}
-      <div className="w-full bg-gradient-to-t from-cotton via-cotton/95 to-transparent pt-6 pb-5 px-4 md:px-8 absolute bottom-0 left-0 z-10 pointer-events-none">
+      <div className="w-full bg-gradient-to-t from-cotton via-cotton/95 to-transparent pt-4 pb-3 sm:pb-5 px-3 sm:px-6 md:px-8 absolute bottom-0 left-0 z-10 pointer-events-none">
         <div className="max-w-[760px] mx-auto bg-white border border-fog rounded-sm shadow-sm focus-within:border-lens-teal focus-within:ring-1 focus-within:ring-lens-teal transition-all pointer-events-auto">
           {/* Grounded Badge Header */}
-          <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-fog bg-[#FAFAFA]">
-            <div className="flex items-center gap-1.5 text-lens-teal">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span className="font-mono text-[10px] uppercase tracking-widest text-ink-muted font-medium">
-                {isComparison ? "Multi-Document Comparative Engine" : "Multi-Vector Grounded Engine"}
+          <div className="flex items-center justify-between px-3 py-1.5 border-b border-fog bg-[#FAFAFA]">
+            <div className="flex items-center gap-1.5 text-lens-teal min-w-0">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-mono text-[9px] sm:text-[10px] uppercase tracking-widest text-ink-muted font-medium truncate">
+                {isComparison ? "Comparative Engine" : "Grounded Engine"}
               </span>
             </div>
-            <span className="font-mono text-[10px] text-ink-faint truncate max-w-[280px]">
+            <span className="font-mono text-[9px] sm:text-[10px] text-ink-faint truncate max-w-[130px] sm:max-w-[280px]">
               {isComparison
                 ? comparisonDocuments.map((d) => d.filename).join(" vs ")
                 : primaryDoc?.filename}
@@ -581,7 +581,7 @@ export function ChatWorkspace({
           </div>
 
           {/* Textarea Input and Send Action */}
-          <div className="relative flex items-end p-2.5">
+          <div className="relative flex items-end p-2 sm:p-2.5">
             <textarea
               ref={textareaRef}
               value={inputValue}
@@ -592,25 +592,25 @@ export function ChatWorkspace({
                 detailsError
                   ? "Comparison session unavailable..."
                   : isComparison
-                  ? "Ask a question comparing these documents (Enter to send, Shift+Enter for new line)..."
-                  : "Ask a question about this document (Enter to send, Shift+Enter for new line)..."
+                  ? "Ask a comparison question..."
+                  : "Ask a question about this document..."
               }
               rows={1}
-              className="w-full bg-transparent border-none focus:outline-none resize-none font-sans text-sm text-ink placeholder:text-ink-faint py-1.5 pl-2 pr-12 max-h-[140px] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full bg-transparent border-none focus:outline-none resize-none font-sans text-xs sm:text-sm text-ink placeholder:text-ink-faint py-1.5 pl-2 pr-10 sm:pr-12 max-h-[140px] disabled:opacity-50 disabled:cursor-not-allowed"
             />
 
             <button
               onClick={() => handleSendMessage()}
               disabled={!inputValue.trim() || isSending || !!detailsError}
-              className="absolute right-3 bottom-3 w-8 h-8 bg-lens-teal hover:bg-lens-teal-dark disabled:bg-fog disabled:cursor-not-allowed text-white flex items-center justify-center rounded-sm transition-all active:scale-95 shadow-xs cursor-pointer"
+              className="absolute right-2 sm:right-3 bottom-2 sm:bottom-3 w-7 h-7 sm:w-8 sm:h-8 bg-lens-teal hover:bg-lens-teal-dark disabled:bg-fog disabled:cursor-not-allowed text-white flex items-center justify-center rounded-sm transition-all active:scale-95 shadow-xs cursor-pointer"
               title="Send query"
             >
-              <ArrowUp className="w-4 h-4" />
+              <ArrowUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
           </div>
         </div>
 
-        <div className="max-w-[760px] mx-auto text-center mt-2">
+        <div className="hidden sm:block max-w-[760px] mx-auto text-center mt-1.5">
           <p className="font-mono text-[10px] uppercase tracking-wider text-ink-faint">
             Responses are synthesized from retrieved context and verifiable via citations.
           </p>
