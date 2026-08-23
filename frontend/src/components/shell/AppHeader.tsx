@@ -3,7 +3,7 @@
 import React from "react";
 
 import Link from "next/link";
-import { User, LogOut, PanelLeftClose, PanelLeft, BookOpen, Layers, Sparkles, X } from "lucide-react";
+import { User, LogOut, PanelLeftClose, PanelLeft, BookOpen, Layers, Sparkles, X, FileText, Volume2, Video } from "lucide-react";
 import { DocumentItem, DocumentStatusResponse } from "@/lib/api";
 
 interface AppHeaderProps {
@@ -17,6 +17,33 @@ interface AppHeaderProps {
   isSourceViewerOpen: boolean;
   onToggleSourceViewer: () => void;
   onResetActiveDoc: () => void;
+}
+
+/** Concept 2: The Archival V Brand Logo Mark */
+function ArchivalVLogo({ className = "w-7 h-7" }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <rect width="32" height="32" rx="7" fill="#0F766E" />
+      <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" stroke="#FAF4EB" strokeOpacity="0.2" strokeWidth="1" />
+      <path d="M6.5 20.5L16 25.5L25.5 20.5" stroke="#FAF4EB" strokeOpacity="0.3" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8 23.5L16 27.5L24 23.5" stroke="#B8862E" strokeOpacity="0.6" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8.5 7.5H13M10.75 7.5L15.8 22H17.2L11.75 7.5" fill="#FFFFFF" />
+      <path d="M8.5 7.5H13" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M15.8 22L22.5 7.5H25M21 7.5H25" stroke="#B8862E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="23.5" cy="7.5" r="1.5" fill="#FAF4EB" />
+    </svg>
+  );
+}
+
+function getModalityIcon(modality?: string) {
+  if (modality === "audio") return <Volume2 className="w-3 h-3" />;
+  if (modality === "video") return <Video className="w-3 h-3" />;
+  return <FileText className="w-3 h-3" />;
 }
 
 export function AppHeader({
@@ -53,9 +80,7 @@ export function AppHeader({
           className="flex items-center gap-1.5 cursor-pointer group shrink-0"
           title="Return to Studio Workspace"
         >
-          <div className="w-6 h-6 sm:w-7 sm:h-7 rounded bg-lens-teal text-white flex items-center justify-center font-serif font-bold text-xs sm:text-sm shadow-xs group-hover:bg-lens-teal-dark transition-colors">
-            V
-          </div>
+          <ArchivalVLogo className="w-6 h-6 sm:w-7 sm:h-7 shadow-xs group-hover:scale-105 transition-transform" />
           <div className="hidden sm:flex items-center gap-1">
             <span className="font-serif font-semibold text-sm sm:text-base text-ink tracking-tight group-hover:text-lens-teal transition-colors">
               VisiDoc
@@ -67,38 +92,40 @@ export function AppHeader({
         </div>
       </div>
 
-      {/* Center: Comparison Mode Banner OR Active Document Title */}
+      {/* Center: Dual-State Archival Header Capsule */}
       {isComparison ? (
+        /* Comparison Mode Capsule */
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 mx-1 sm:mx-3">
-          <div className="flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-0.5 rounded bg-citation-gold-light border border-citation-gold/40 text-ink font-mono text-[11px] sm:text-xs font-semibold shrink-0">
-            <Sparkles className="w-3 h-3 text-citation-gold shrink-0" />
-            <span className="hidden md:inline">Comparing</span>
-            <span className="text-citation-gold font-bold whitespace-nowrap">
-              {comparisonDocs.length} Docs
+          <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1 bg-citation-gold-light border border-citation-gold/40 rounded-full shadow-2xs min-w-0">
+            <div className="flex items-center justify-center w-4 h-4 rounded bg-citation-gold text-white shrink-0 shadow-2xs">
+              <Sparkles className="w-2.5 h-2.5 text-white" />
+            </div>
+            <span className="font-mono text-xs font-semibold text-ink whitespace-nowrap">
+              Comparing <span className="text-citation-gold font-bold">{comparisonDocs.length} Docs</span>
             </span>
-          </div>
 
-          {/* Document title badges with max widths (hidden on smaller widths, visible on large screens) */}
-          <div className="hidden lg:flex items-center gap-1.5 min-w-0 overflow-hidden text-xs font-sans text-ink">
-            {comparisonDocs.map((d, i) => (
-              <React.Fragment key={d.id}>
-                {i > 0 && <span className="text-ink-faint font-mono text-[10px] select-none">vs</span>}
-                <span
-                  className={`truncate max-w-[110px] xl:max-w-[150px] font-semibold px-1.5 py-0.5 rounded border text-[11px] ${
-                    i === 0
-                      ? "bg-lens-teal-light text-lens-teal border-lens-teal/30"
-                      : i === 1
-                      ? "bg-citation-gold-light text-citation-gold border-citation-gold/40"
-                      : i === 2
-                      ? "bg-purple-50 text-purple-700 border-purple-200"
-                      : "bg-amber-50 text-amber-800 border-amber-200"
-                  }`}
-                  title={d.filename}
-                >
-                  {d.filename}
-                </span>
-              </React.Fragment>
-            ))}
+            {/* Document title badges with max widths (hidden on smaller widths, visible on large screens) */}
+            <div className="hidden lg:flex items-center gap-1.5 min-w-0 overflow-hidden pl-2 border-l border-citation-gold/30">
+              {comparisonDocs.map((d, i) => (
+                <React.Fragment key={d.id}>
+                  {i > 0 && <span className="text-ink-faint font-mono text-[10px] select-none">vs</span>}
+                  <span
+                    className={`truncate max-w-[110px] xl:max-w-[150px] font-semibold px-1.5 py-0.5 rounded border text-[11px] ${
+                      i === 0
+                        ? "bg-lens-teal-light text-lens-teal border-lens-teal/30"
+                        : i === 1
+                        ? "bg-citation-gold-light text-citation-gold border-citation-gold/40"
+                        : i === 2
+                        ? "bg-purple-50 text-purple-700 border-purple-200"
+                        : "bg-amber-50 text-amber-800 border-amber-200"
+                    }`}
+                    title={d.filename}
+                  >
+                    {d.filename}
+                  </span>
+                </React.Fragment>
+              ))}
+            </div>
           </div>
 
           {onExitComparison && (
@@ -113,21 +140,36 @@ export function AppHeader({
           )}
         </div>
       ) : activeDoc ? (
-        <div className="flex items-center gap-2 min-w-0 mx-1.5 sm:mx-3 flex-1 max-w-md">
-          <span className="font-serif text-xs sm:text-sm font-semibold text-ink truncate">
+        /* Single-Document Mode Capsule */
+        <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1 bg-cotton-subtle border border-fog hover:border-fog-dark rounded-full shadow-2xs transition-all max-w-[220px] sm:max-w-xs md:max-w-md min-w-0 mx-1.5 sm:mx-3">
+          <div className="flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 rounded bg-lens-teal text-white shrink-0 shadow-2xs">
+            {getModalityIcon(activeDoc.modality)}
+          </div>
+          <span className="font-mono text-xs font-semibold text-ink truncate leading-none">
             {activeDoc.filename}
           </span>
-          <span
-            className={`hidden md:inline-flex archival-pill text-[10px] uppercase tracking-wider shrink-0 ${
-              activeDoc.status === "ready"
-                ? "bg-status-ready-bg text-status-ready"
-                : activeDoc.status === "failed"
-                ? "bg-status-failed-bg text-status-failed"
-                : "bg-status-analyzing-bg text-status-analyzing"
-            }`}
-          >
-            {activeDoc.status}
-          </span>
+          <div className="flex items-center gap-1.5 pl-2 border-l border-fog shrink-0">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                activeDoc.status === "ready"
+                  ? "bg-status-ready"
+                  : activeDoc.status === "failed"
+                  ? "bg-status-failed"
+                  : "bg-lens-teal animate-pulse"
+              }`}
+            />
+            <span
+              className={`hidden sm:inline font-mono text-[9px] sm:text-[10px] uppercase tracking-wider font-bold ${
+                activeDoc.status === "ready"
+                  ? "text-status-ready"
+                  : activeDoc.status === "failed"
+                  ? "text-status-failed"
+                  : "text-lens-teal"
+              }`}
+            >
+              {activeDoc.status}
+            </span>
+          </div>
         </div>
       ) : null}
 

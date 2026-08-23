@@ -1,6 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <!-- Container with Lens Teal Surface -->
   <rect width="32" height="32" rx="7" fill="#0F766E"/>
-  <rect x="1.5" y="1.5" width="29" height="29" rx="5.5" fill="none" stroke="#B8862E" stroke-opacity="0.35" stroke-width="1"/>
-  <path d="M9 9.5L14.5 23.5H17.5L23 9.5H20L16 20.2L12 9.5H9Z" fill="#FFFFFF"/>
-  <circle cx="23" cy="9.5" r="2" fill="#B8862E"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" stroke="#FAF4EB" stroke-opacity="0.2" stroke-width="1"/>
+
+  <!-- Archival Open Book Chevrons (Underlying Grounding) -->
+  <path d="M6.5 20.5L16 25.5L25.5 20.5" stroke="#FAF4EB" stroke-opacity="0.3" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8 23.5L16 27.5L24 23.5" stroke="#B8862E" stroke-opacity="0.6" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Archival V: Left Downward Serif Stem (White/Cotton Primary) -->
+  <path d="M8.5 7.5H13M10.75 7.5L15.8 22H17.2L11.75 7.5" fill="#FFFFFF"/>
+  <path d="M8.5 7.5H13" stroke="#FFFFFF" stroke-width="1.2" stroke-linecap="round"/>
+
+  <!-- Archival V: Right Ascending Stem (Citation Gold Accent) -->
+  <path d="M15.8 22L22.5 7.5H25M21 7.5H25" stroke="#B8862E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="23.5" cy="7.5" r="1.5" fill="#FAF4EB"/>
 </svg>

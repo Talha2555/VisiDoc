@@ -4,6 +4,26 @@ import React, { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { BookOpen, ShieldCheck, ArrowRight, Loader2 } from "lucide-react";
 
+function ArchivalVLogo({ className = "w-12 h-12" }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <rect width="32" height="32" rx="7" fill="#0F766E" />
+      <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" stroke="#FAF4EB" strokeOpacity="0.2" strokeWidth="1" />
+      <path d="M6.5 20.5L16 25.5L25.5 20.5" stroke="#FAF4EB" strokeOpacity="0.3" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8 23.5L16 27.5L24 23.5" stroke="#B8862E" strokeOpacity="0.6" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8.5 7.5H13M10.75 7.5L15.8 22H17.2L11.75 7.5" fill="#FFFFFF" />
+      <path d="M8.5 7.5H13" stroke="#FFFFFF" strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M15.8 22L22.5 7.5H25M21 7.5H25" stroke="#B8862E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="23.5" cy="7.5" r="1.5" fill="#FAF4EB" />
+    </svg>
+  );
+}
+
 export default function LoginPage() {
   const { login, register } = useAuth();
   const [isRegister, setIsRegister] = useState(false);
@@ -39,8 +59,8 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         {/* Brand Header */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded bg-[#0F766E]/10 text-[#0F766E] mb-4">
-            <BookOpen className="w-6 h-6" />
+          <div className="inline-flex items-center justify-center mb-3">
+            <ArchivalVLogo className="w-12 h-12 shadow-sm" />
           </div>
           <h1 className="font-serif text-3xl md:text-4xl font-semibold text-[#1F2A44] tracking-tight">
             VisiDoc
