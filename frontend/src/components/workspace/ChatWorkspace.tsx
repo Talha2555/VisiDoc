@@ -16,17 +16,28 @@ import { api, ChatMessage, DocumentItem, DocumentStatusResponse } from "@/lib/ap
 import { ActiveCitation } from "@/components/shell/SourceViewerPanel";
 
 interface ChatWorkspaceProps {
-  document: DocumentItem;
+  document?: DocumentItem | null;
+  comparisonDocuments?: DocumentItem[];
   onSelectCitation: (citation: ActiveCitation) => void;
   activeCitation: ActiveCitation | null;
 }
 
 export function ChatWorkspace({
   document,
+  comparisonDocuments = [],
   onSelectCitation,
   activeCitation,
 }: ChatWorkspaceProps) {
+  const isComparison = comparisonDocuments.length > 1;
+  const primaryDoc = document || (comparisonDocuments.length > 0 ? comparisonDocuments[0] : null);
+  const activeDocIds = isComparison
+    ? comparisonDocuments.map((d) => d.id)
+    : primaryDoc
+    ? [primaryDoc.id]
+    : [];
+
   const [docDetails, setDocDetails] = useState<DocumentStatusResponse | null>(null);
+  const [multiDocDetails, setMultiDocDetails] = useState<DocumentStatusResponse[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(true);
   const [detailsError, setDetailsError] = useState<string | null>(null);
 
@@ -38,50 +49,80 @@ export function ChatWorkspace({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
 
-  // Fetch full status, cached suggested queries, and chat history when active document changes
+  // Fetch full status, cached suggested queries, and chat history when active document(s) change
   useEffect(() => {
     let isMounted = true;
     setMessages([]);
     setLoadingDetails(true);
     setDetailsError(null);
 
+    if (activeDocIds.length === 0) {
+      setLoadingDetails(false);
+      return;
+    }
+
     const fetchDetailsAndHistory = async () => {
       try {
-        const [statusData, historyData] = await Promise.all([
-          api.getDocumentStatus(document.id),
-          api.getChatHistory(document.id).catch((err) => {
-            console.warn("Failed to load chat history:", err);
-            return [] as ChatMessage[];
-          }),
-        ]);
+        if (isComparison) {
+          const [statuses, historyData] = await Promise.all([
+            Promise.all(comparisonDocuments.map((d) => api.getDocumentStatus(d.id))),
+            api.getChatHistory(activeDocIds).catch((err) => {
+              console.warn("Failed to load comparison chat history:", err);
+              return [] as ChatMessage[];
+            }),
+          ]);
 
-        if (isMounted) {
-          setDocDetails(statusData);
-          if (historyData && historyData.length > 0) {
-            setMessages(historyData);
-            // If there's a recent AI message with valid citations and no citation selected yet, open first citation
-            const lastAiMsgWithCits = [...historyData]
-              .reverse()
-              .find((m) => m.role === "ai" && m.citations && m.citations.some((c) => c && c.trim().length > 0));
-            if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
-              const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
-              if (validCit) {
-                const isTimestamp = validCit.includes(":");
-                onSelectCitation({
-                  label: isTimestamp ? `Timestamp ${validCit}` : `Page ${validCit}`,
-                  contextText: `Referenced content from citation [${validCit}].`,
-                  pageNumber: !isTimestamp ? validCit : undefined,
-                  timestamp: isTimestamp ? validCit : undefined,
-                  messageId: lastAiMsgWithCits.id,
-                });
+          if (isMounted) {
+            setMultiDocDetails(statuses);
+            if (historyData && historyData.length > 0) {
+              setMessages(historyData);
+              const lastAiMsgWithCits = [...historyData]
+                .reverse()
+                .find((m) => m.role === "ai" && m.citations && m.citations.some((c) => c && c.trim().length > 0));
+              if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
+                const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
+                if (validCit) {
+                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts);
+                }
               }
             }
-          }
 
-          if (statusData.status !== "ready") {
-            setDetailsError(
-              `Document is currently ${statusData.status}. Chat is available once status reaches Ready.`
-            );
+            const unready = statuses.filter((s) => s.status !== "ready");
+            if (unready.length > 0) {
+              setDetailsError(
+                `One or more selected documents are not ready (${unready.map((u) => u.filename).join(", ")}). Comparison requires all documents to be Ready.`
+              );
+            }
+          }
+        } else if (primaryDoc) {
+          const [statusData, historyData] = await Promise.all([
+            api.getDocumentStatus(primaryDoc.id),
+            api.getChatHistory(primaryDoc.id).catch((err) => {
+              console.warn("Failed to load chat history:", err);
+              return [] as ChatMessage[];
+            }),
+          ]);
+
+          if (isMounted) {
+            setDocDetails(statusData);
+            if (historyData && historyData.length > 0) {
+              setMessages(historyData);
+              const lastAiMsgWithCits = [...historyData]
+                .reverse()
+                .find((m) => m.role === "ai" && m.citations && m.citations.some((c) => c && c.trim().length > 0));
+              if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
+                const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
+                if (validCit) {
+                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts);
+                }
+              }
+            }
+
+            if (statusData.status !== "ready") {
+              setDetailsError(
+                `Document is currently ${statusData.status}. Chat is available once status reaches Ready.`
+              );
+            }
           }
         }
       } catch (err: unknown) {
@@ -98,7 +139,7 @@ export function ChatWorkspace({
     return () => {
       isMounted = false;
     };
-  }, [document.id]);
+  }, [JSON.stringify(activeDocIds)]);
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -130,19 +171,43 @@ export function ChatWorkspace({
         ? contexts[0]
         : `Referenced content from citation [${citation}].`;
 
-    const isTimestamp = citation.includes(":");
+    // Disambiguate document in multi-doc comparison
+    let targetDocId = primaryDoc?.id;
+    let targetDocFilename = primaryDoc?.filename;
+    let targetModality = primaryDoc?.modality;
+
+    if (isComparison) {
+      for (const compDoc of comparisonDocuments) {
+        if (citation.toLowerCase().includes(compDoc.filename.toLowerCase())) {
+          targetDocId = compDoc.id;
+          targetDocFilename = compDoc.filename;
+          targetModality = compDoc.modality;
+          break;
+        }
+      }
+    }
+
+    const pageMatch = citation.match(/pg\.?\s*(\d+)|page\s*(\d+)|\b(\d+)\b/i);
+    const tsMatch = citation.match(/\b(\d{1,2}:\d{2})\b/);
+
+    const isTimestamp = !!tsMatch;
+    const cleanLabel = citation;
+
     onSelectCitation({
-      label: isTimestamp ? `Timestamp ${citation}` : `Page ${citation}`,
+      label: cleanLabel,
       contextText,
-      pageNumber: !isTimestamp ? citation : undefined,
-      timestamp: isTimestamp ? citation : undefined,
+      pageNumber: pageMatch ? (pageMatch[1] || pageMatch[2] || pageMatch[3]) : undefined,
+      timestamp: tsMatch ? tsMatch[1] : undefined,
       messageId,
+      documentId: targetDocId,
+      documentFilename: targetDocFilename,
+      docModality: targetModality,
     });
   };
 
   const handleSendMessage = async (queryToSend?: string) => {
     const query = (queryToSend || inputValue).trim();
-    if (!query || isSending || document.status !== "ready") return;
+    if (!query || isSending || detailsError) return;
 
     setInputValue("");
     if (textareaRef.current) {
@@ -161,7 +226,10 @@ export function ChatWorkspace({
     setIsSending(true);
 
     try {
-      const response = await api.sendMessage(document.id, query);
+      const response = await api.sendMessage(
+        isComparison ? activeDocIds : primaryDoc!.id,
+        query
+      );
 
       const validCitations = (response.citations || []).filter((c) => c && c.trim().length > 0);
 
@@ -208,16 +276,30 @@ export function ChatWorkspace({
     }
   };
 
-  const fallbackPromptStarters = [
-    "What is the primary methodology or architecture presented?",
-    "What are the main findings or empirical evaluation results?",
-    "What are the key conclusions or limitations discussed?",
-  ];
+  // Dynamically generate comparison prompt starters from participating documents' cached suggested queries
+  const promptStarters = React.useMemo(() => {
+    if (isComparison) {
+      const d1 = comparisonDocuments[0];
+      const d2 = comparisonDocuments[1];
+      const q1 = multiDocDetails[0]?.suggested_queries?.[0];
+      const q2 = multiDocDetails[1]?.suggested_queries?.[0];
 
-  const promptStarters =
-    docDetails?.suggested_queries && docDetails.suggested_queries.length > 0
+      return [
+        `Compare the primary methodology and architecture between ${d1?.filename} and ${d2?.filename}.`,
+        q1 && q2
+          ? `How does "${q1}" in ${d1?.filename} contrast with "${q2}" in ${d2?.filename}?`
+          : `Compare the key findings and empirical results in ${d1?.filename} vs ${d2?.filename}.`,
+        `What are the main advantages, trade-offs, or structural differences between ${d1?.filename} and ${d2?.filename}?`,
+      ];
+    }
+    return docDetails?.suggested_queries && docDetails.suggested_queries.length > 0
       ? docDetails.suggested_queries
-      : fallbackPromptStarters;
+      : [
+          "What is the primary methodology or architecture presented?",
+          "What are the main findings or empirical evaluation results?",
+          "What are the key conclusions or limitations discussed?",
+        ];
+  }, [isComparison, comparisonDocuments, multiDocDetails, docDetails]);
 
   return (
     <section className="flex-1 flex flex-col h-full bg-cotton max-w-container-max mx-auto w-full relative">
@@ -240,8 +322,20 @@ export function ChatWorkspace({
           {/* Session Banner */}
           <div className="border-b border-fog pb-5 text-center">
             <p className="font-mono text-xs text-ink-muted">
-              Research session active. Multi-vector index engaged for{" "}
-              <span className="font-semibold text-ink">{document.filename}</span>.
+              {isComparison ? (
+                <>
+                  Comparison session active across{" "}
+                  <span className="font-semibold text-ink">
+                    {comparisonDocuments.map((d) => d.filename).join(" & ")}
+                  </span>
+                  .
+                </>
+              ) : (
+                <>
+                  Research session active. Multi-vector index engaged for{" "}
+                  <span className="font-semibold text-ink">{primaryDoc?.filename}</span>.
+                </>
+              )}
             </p>
           </div>
 
@@ -253,16 +347,18 @@ export function ChatWorkspace({
               </div>
               <div>
                 <h2 className="font-serif text-xl md:text-2xl font-semibold text-ink">
-                  Ask a question about this document
+                  {isComparison ? "Compare selected research documents" : "Ask a question about this document"}
                 </h2>
                 <p className="font-sans text-xs text-ink-muted mt-1 max-w-md">
-                  Inquire about methodology, key findings, equations, figures, or transcripts. Answers include verifiable citations.
+                  {isComparison
+                    ? "Inquire about cross-document contrasts, methodology differences, or metrics. Verifiable citations are linked to each document."
+                    : "Inquire about methodology, key findings, equations, figures, or transcripts. Answers include verifiable citations."}
                 </p>
               </div>
 
               <div className="w-full flex flex-col gap-2 max-w-lg mt-2">
                 <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint text-left">
-                  Suggested Questions
+                  Suggested Comparative Questions
                 </span>
                 {loadingDetails ? (
                   <div className="space-y-2 w-full">
@@ -275,7 +371,7 @@ export function ChatWorkspace({
                     <button
                       key={idx}
                       onClick={() => handleSendMessage(starter)}
-                      disabled={document.status !== "ready" || isSending}
+                      disabled={!!detailsError || isSending}
                       className="text-left font-sans text-xs text-ink p-3 bg-white border border-fog rounded-sm hover:border-lens-teal hover:bg-cotton-subtle transition-all active:scale-[0.99] flex items-center justify-between group disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs cursor-pointer"
                     >
                       <span className="leading-snug pr-2">{starter}</span>
@@ -365,7 +461,7 @@ export function ChatWorkspace({
                         {msg.citations.map((cit, idx) => {
                           const isActive =
                             activeCitation?.messageId === msg.id &&
-                            (activeCitation?.pageNumber === cit || activeCitation?.timestamp === cit);
+                            (activeCitation?.label === cit || activeCitation?.pageNumber === cit || activeCitation?.timestamp === cit);
                           const isTimestamp = cit.includes(":");
                           return (
                             <button
@@ -378,15 +474,15 @@ export function ChatWorkspace({
                                   ? "border-citation-gold bg-citation-gold text-white shadow-xs ring-2 ring-lens-teal ring-offset-1"
                                   : "border-citation-gold/60 bg-citation-gold-light text-citation-gold hover:bg-citation-gold hover:text-white"
                               }`}
-                              title={`Inspect source for ${isTimestamp ? "Timestamp" : "Page"} ${cit}`}
+                              title={`Inspect source for ${cit}`}
                             >
                               {isTimestamp ? (
                                 <Clock className="w-3 h-3 shrink-0" />
                               ) : (
                                 <BookOpen className="w-3 h-3 shrink-0" />
                               )}
-                              <span className="font-mono text-xs font-semibold tracking-wide">
-                                [{isTimestamp ? cit : `Pg. ${cit}`}]
+                              <span className="font-mono text-xs font-semibold tracking-wide truncate max-w-[220px]">
+                                [{cit}]
                               </span>
                             </button>
                           );
@@ -441,11 +537,13 @@ export function ChatWorkspace({
             <div className="flex items-center gap-1.5 text-lens-teal">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span className="font-mono text-[10px] uppercase tracking-widest text-ink-muted font-medium">
-                Multi-Vector Grounded Engine
+                {isComparison ? "Multi-Document Comparative Engine" : "Multi-Vector Grounded Engine"}
               </span>
             </div>
-            <span className="font-mono text-[10px] text-ink-faint truncate max-w-[240px]">
-              {document.filename}
+            <span className="font-mono text-[10px] text-ink-faint truncate max-w-[280px]">
+              {isComparison
+                ? comparisonDocuments.map((d) => d.filename).join(" vs ")
+                : primaryDoc?.filename}
             </span>
           </div>
 
@@ -456,10 +554,12 @@ export function ChatWorkspace({
               value={inputValue}
               onChange={handleTextareaInput}
               onKeyDown={handleKeyDown}
-              disabled={document.status !== "ready" || isSending}
+              disabled={!!detailsError || isSending}
               placeholder={
-                document.status !== "ready"
-                  ? "Document is not ready for chat yet..."
+                detailsError
+                  ? "Comparison session unavailable..."
+                  : isComparison
+                  ? "Ask a question comparing these documents (Enter to send, Shift+Enter for new line)..."
                   : "Ask a question about this document (Enter to send, Shift+Enter for new line)..."
               }
               rows={1}
@@ -468,7 +568,7 @@ export function ChatWorkspace({
 
             <button
               onClick={() => handleSendMessage()}
-              disabled={!inputValue.trim() || isSending || document.status !== "ready"}
+              disabled={!inputValue.trim() || isSending || !!detailsError}
               className="absolute right-3 bottom-3 w-8 h-8 bg-lens-teal hover:bg-lens-teal-dark disabled:bg-fog disabled:cursor-not-allowed text-white flex items-center justify-center rounded-sm transition-all active:scale-95 shadow-xs cursor-pointer"
               title="Send query"
             >

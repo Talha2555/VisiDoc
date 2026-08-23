@@ -23,6 +23,11 @@ import { DocumentItem } from "@/lib/api";
 interface DocumentSidebarProps {
   documents: DocumentItem[];
   activeDocId: string | null;
+  selectedDocIds?: string[];
+  onToggleSelectDoc?: (docId: string) => void;
+  onStartComparison?: (selectedDocs: DocumentItem[]) => void;
+  onClearSelection?: () => void;
+  isComparisonMode?: boolean;
   onSelectDoc: (doc: DocumentItem) => void;
   onNewDocClick: () => void;
   onDeleteDoc: (doc: DocumentItem) => void;
@@ -37,10 +42,14 @@ interface DocumentSidebarProps {
   isUploading?: boolean;
 }
 
-
 export function DocumentSidebar({
   documents,
   activeDocId,
+  selectedDocIds = [],
+  onToggleSelectDoc,
+  onStartComparison,
+  onClearSelection,
+  isComparisonMode = false,
   onSelectDoc,
   onNewDocClick,
   onDeleteDoc,
@@ -358,6 +367,8 @@ export function DocumentSidebar({
             filteredDocs.map((doc) => {
               const isActive = activeDocId === doc.id;
               const isRetrying = retryingDocId === doc.id;
+              const isSelected = selectedDocIds.includes(doc.id);
+              const isReady = doc.status === "ready";
 
               return (
                 <div
@@ -368,11 +379,32 @@ export function DocumentSidebar({
                     onCloseMobile();
                   }}
                   className={`group relative flex items-center justify-between p-2.5 rounded text-xs transition-all cursor-pointer ${
-                    isActive
-                      ? "bg-lens-teal-light border-l-2 border-lens-teal text-ink font-medium"
+                    isSelected
+                      ? "bg-lens-teal-light/70 border-l-2 border-lens-teal text-ink font-medium"
+                      : isActive
+                      ? "bg-cotton border-l-2 border-lens-teal text-ink font-medium"
                       : "hover:bg-cotton-subtle text-ink-muted hover:text-ink border-l-2 border-transparent"
                   }`}
                 >
+                  {/* Selection Checkbox for Comparison */}
+                  {isReady && onToggleSelectDoc && (
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleSelectDoc(doc.id);
+                      }}
+                      className="mr-2 shrink-0 cursor-pointer flex items-center justify-center p-0.5"
+                      title={isSelected ? "Deselect from comparison" : "Select for comparison (Max 4)"}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => {}}
+                        className="w-3.5 h-3.5 rounded border-fog text-lens-teal focus:ring-lens-teal cursor-pointer accent-lens-teal"
+                      />
+                    </div>
+                  )}
+
                   {editingDocId === doc.id ? (
                     <div
                       className="flex items-center gap-1.5 flex-1 min-w-0 pr-1"
@@ -407,9 +439,9 @@ export function DocumentSidebar({
                       {isRenaming && <Loader2 className="w-3 h-3 animate-spin text-lens-teal shrink-0" />}
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2 min-w-0 pr-2">
+                    <div className="flex items-center gap-2 min-w-0 pr-2 flex-1">
                       {getModalityIcon(doc)}
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <span className="block truncate font-sans text-xs text-ink">
                           {doc.filename}
                         </span>
@@ -477,6 +509,38 @@ export function DocumentSidebar({
             })
           )}
         </div>
+
+        {/* Sticky Comparison Action Bar */}
+        {selectedDocIds.length >= 2 && onStartComparison && (
+          <div className="p-3 border-t border-fog bg-cotton flex flex-col gap-2 shadow-lg animate-in slide-in-from-bottom-2 duration-150">
+            <div className="flex items-center justify-between text-xs font-mono">
+              <span className="font-semibold text-ink flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-citation-gold" />
+                {selectedDocIds.length} / 4 Selected
+              </span>
+              {onClearSelection && (
+                <button
+                  onClick={onClearSelection}
+                  className="text-ink-muted hover:text-ink text-[11px] underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <button
+              onClick={() => {
+                const chosenDocs = documents.filter((d) => selectedDocIds.includes(d.id));
+                onStartComparison(chosenDocs);
+                onCloseMobile();
+              }}
+              className="w-full py-2 px-3 bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Compare Selected ({selectedDocIds.length})</span>
+            </button>
+          </div>
+        )}
       </aside>
     </>
   );

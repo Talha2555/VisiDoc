@@ -33,7 +33,8 @@ export interface UserProfile {
 }
 
 export interface ChatRequest {
-  document_id: string;
+  document_id?: string;
+  document_ids?: string[];
   query: string;
   bypass_cache?: boolean;
 }
@@ -156,15 +157,20 @@ class ApiClient {
     return res.json();
   }
 
-  async sendMessage(documentId: string, query: string, bypassCache: boolean = false): Promise<ChatResponse> {
+  async sendMessage(
+    docIdOrIds: string | string[],
+    query: string,
+    bypassCache: boolean = false
+  ): Promise<ChatResponse> {
+    const isMulti = Array.isArray(docIdOrIds);
+    const bodyPayload = isMulti
+      ? { document_ids: docIdOrIds, query, bypass_cache: bypassCache }
+      : { document_id: docIdOrIds, query, bypass_cache: bypassCache };
+
     const res = await fetch(`${API_BASE_URL}/api/chat/`, {
       method: "POST",
       headers: this.getHeaders(),
-      body: JSON.stringify({
-        document_id: documentId,
-        query: query,
-        bypass_cache: bypassCache,
-      }),
+      body: JSON.stringify(bodyPayload),
     });
 
     if (!res.ok) {
@@ -225,8 +231,13 @@ class ApiClient {
     return res.json();
   }
 
-  async getChatHistory(documentId: string): Promise<ChatMessage[]> {
-    const res = await fetch(`${API_BASE_URL}/api/chat/history/${documentId}`, {
+  async getChatHistory(docIdOrIds: string | string[]): Promise<ChatMessage[]> {
+    const isMulti = Array.isArray(docIdOrIds);
+    const url = isMulti
+      ? `${API_BASE_URL}/api/chat/history?document_ids=${docIdOrIds.join(",")}`
+      : `${API_BASE_URL}/api/chat/history/${docIdOrIds}`;
+
+    const res = await fetch(url, {
       method: "GET",
       headers: this.getHeaders(),
     });

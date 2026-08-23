@@ -3,13 +3,15 @@
 import React from "react";
 
 import Link from "next/link";
-import { User, LogOut, PanelLeftClose, PanelLeft, BookOpen, Layers } from "lucide-react";
+import { User, LogOut, PanelLeftClose, PanelLeft, BookOpen, Layers, Sparkles, X } from "lucide-react";
 import { DocumentItem, DocumentStatusResponse } from "@/lib/api";
 
 interface AppHeaderProps {
   userEmail?: string;
   onLogout: () => void;
   activeDoc: DocumentItem | DocumentStatusResponse | null;
+  comparisonDocs?: DocumentItem[];
+  onExitComparison?: () => void;
   isSidebarOpen: boolean;
   onToggleSidebar: () => void;
   isSourceViewerOpen: boolean;
@@ -17,17 +19,19 @@ interface AppHeaderProps {
   onResetActiveDoc: () => void;
 }
 
-
 export function AppHeader({
   userEmail,
   onLogout,
   activeDoc,
+  comparisonDocs = [],
+  onExitComparison,
   isSidebarOpen,
   onToggleSidebar,
   isSourceViewerOpen,
   onToggleSourceViewer,
   onResetActiveDoc,
 }: AppHeaderProps) {
+  const isComparison = comparisonDocs.length > 1;
   return (
     <header className="h-14 border-b border-fog bg-white flex items-center justify-between px-3 md:px-5 shrink-0 z-30 shadow-xs">
       {/* Left Branding & Sidebar Toggle */}
@@ -62,8 +66,37 @@ export function AppHeader({
           </div>
         </div>
 
-        {/* Center: Active Document Title when selected */}
-        {activeDoc && (
+        {/* Center: Comparison Mode Banner OR Active Document Title */}
+        {isComparison ? (
+          <>
+            <div className="h-4 w-px bg-fog mx-1 shrink-0" />
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-citation-gold-light border border-citation-gold/40 text-citation-gold font-mono text-xs font-semibold shrink-0">
+                <Sparkles className="w-3 h-3" />
+                Comparison ({comparisonDocs.length})
+              </span>
+              <div className="hidden sm:flex items-center gap-1 min-w-0 overflow-hidden text-xs font-sans text-ink">
+                {comparisonDocs.map((d, i) => (
+                  <React.Fragment key={d.id}>
+                    {i > 0 && <span className="text-ink-faint font-mono text-[10px]">vs</span>}
+                    <span className="truncate max-w-[120px] md:max-w-[160px] font-medium bg-cotton px-1.5 py-0.5 rounded border border-fog/60" title={d.filename}>
+                      {d.filename}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </div>
+              {onExitComparison && (
+                <button
+                  onClick={onExitComparison}
+                  className="p-1 text-ink-muted hover:text-ink hover:bg-cotton rounded transition-colors ml-1 cursor-pointer"
+                  title="Exit Comparison Mode"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </>
+        ) : activeDoc ? (
           <>
             <div className="h-4 w-px bg-fog mx-1 shrink-0" />
             <div className="flex items-center gap-2 min-w-0">
@@ -83,12 +116,12 @@ export function AppHeader({
               </span>
             </div>
           </>
-        )}
+        ) : null}
       </div>
 
       {/* Right Actions: Source Viewer Toggle & User Profile */}
       <div className="flex items-center gap-2 md:gap-3">
-        {activeDoc && (
+        {(activeDoc || isComparison) && (
           <button
             onClick={onToggleSourceViewer}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-sm border text-xs font-mono transition-all active:scale-95 cursor-pointer ${

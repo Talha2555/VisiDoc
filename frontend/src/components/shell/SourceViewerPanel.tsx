@@ -27,6 +27,9 @@ export interface ActiveCitation {
   timestamp?: string;
   chunkIndex?: number;
   messageId: string;
+  documentId?: string;
+  documentFilename?: string;
+  docModality?: string;
 }
 
 interface SourceViewerPanelProps {
@@ -56,6 +59,10 @@ export function SourceViewerPanel({
   const [pageError, setPageError] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1.0);
 
+  const effectiveDocId = activeCitation?.documentId || documentId;
+  const effectiveDocFilename = activeCitation?.documentFilename || documentFilename;
+  const effectiveModality = activeCitation?.docModality || docModality;
+
   // Extract page number from citation
   const pageNum = React.useMemo(() => {
     if (!activeCitation) return null;
@@ -68,19 +75,19 @@ export function SourceViewerPanel({
     return null;
   }, [activeCitation]);
 
-  const isPdfCitation = docModality !== "video" && docModality !== "audio" && (pageNum !== null || !activeCitation?.timestamp);
+  const isPdfCitation = effectiveModality !== "video" && effectiveModality !== "audio" && (pageNum !== null || !activeCitation?.timestamp);
 
   // Fetch rendered PDF page image whenever citation changes
   useEffect(() => {
     let objectUrl: string | null = null;
     setZoomLevel(1.0);
 
-    if (isOpen && documentId && pageNum !== null && isPdfCitation && activeCitation) {
+    if (isOpen && effectiveDocId && pageNum !== null && isPdfCitation && activeCitation) {
       setLoadingPage(true);
       setPageError(false);
 
       api
-        .fetchDocumentPageBlob(documentId, pageNum, activeCitation.contextText)
+        .fetchDocumentPageBlob(effectiveDocId, pageNum, activeCitation.contextText)
         .then((blob) => {
           objectUrl = URL.createObjectURL(blob);
           setPageImageUrl(objectUrl);
@@ -102,7 +109,7 @@ export function SourceViewerPanel({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [isOpen, documentId, pageNum, isPdfCitation, activeCitation]);
+  }, [isOpen, effectiveDocId, pageNum, isPdfCitation, activeCitation]);
 
   const handleCopyExcerpt = () => {
     if (!activeCitation?.contextText) return;
@@ -156,7 +163,7 @@ export function SourceViewerPanel({
                   <span className="font-semibold block text-citation-gold mb-1">
                     SOURCE METADATA
                   </span>
-                  <p className="truncate">Document: {documentFilename || "Active Document"}</p>
+                  <p className="truncate font-semibold">Document: {effectiveDocFilename || documentFilename || "Active Document"}</p>
                   {activeCitation.pageNumber && <p>Page: {activeCitation.pageNumber}</p>}
                   {activeCitation.timestamp && <p>Timestamp: {activeCitation.timestamp}</p>}
                 </div>

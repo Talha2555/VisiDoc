@@ -20,6 +20,8 @@ export default function UnifiedShellPage() {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
   const [activeDoc, setActiveDoc] = useState<DocumentItem | null>(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [comparisonDocs, setComparisonDocs] = useState<DocumentItem[]>([]);
   const [activeCitation, setActiveCitation] = useState<ActiveCitation | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isSourceViewerOpen, setIsSourceViewerOpen] = useState(false);
@@ -69,11 +71,24 @@ export default function UnifiedShellPage() {
       const list = await api.listDocuments();
       setDocuments(list);
 
-      // Deep linking via URL query param `?doc=<id>`
+      // Deep linking via URL query param `?doc=<id>` or `?compare=<id1>,<id2>`
       if (typeof window !== "undefined") {
         const urlParams = new URLSearchParams(window.location.search);
+        const compareParam = urlParams.get("compare");
         const docParam = urlParams.get("doc");
-        if (docParam && !activeDoc) {
+
+        if (compareParam && comparisonDocs.length === 0) {
+          const ids = compareParam.split(",").map((s) => s.trim()).filter(Boolean);
+          const matched = list.filter((d) => ids.includes(d.id));
+          if (matched.length >= 2) {
+            setComparisonDocs(matched);
+            setSelectedDocIds(matched.map((m) => m.id));
+            setActiveDoc(null);
+            if (window.innerWidth >= 1280) {
+              setIsSourceViewerOpen(true);
+            }
+          }
+        } else if (docParam && !activeDoc && comparisonDocs.length === 0) {
           const match = list.find((d) => d.id === docParam);
           if (match) {
             setActiveDoc(match);
@@ -88,7 +103,7 @@ export default function UnifiedShellPage() {
     } finally {
       setLoadingDocs(false);
     }
-  }, [activeDoc]);
+  }, [activeDoc, comparisonDocs.length]);
 
   useEffect(() => {
     if (user) {
@@ -111,8 +126,43 @@ export default function UnifiedShellPage() {
     return () => clearInterval(interval);
   }, [documents, fetchDocuments]);
 
-  // Document selection handler (client-side state with shallow URL sync)
+  // Toggle selection for comparison (max 4)
+  const handleToggleSelectDoc = (docId: string) => {
+    setSelectedDocIds((prev) => {
+      if (prev.includes(docId)) {
+        return prev.filter((id) => id !== docId);
+      }
+      if (prev.length >= 4) {
+        return prev;
+      }
+      return [...prev, docId];
+    });
+  };
+
+  // Launch Comparison Mode
+  const handleStartComparison = (selectedDocs: DocumentItem[]) => {
+    if (selectedDocs.length < 2) return;
+    setComparisonDocs(selectedDocs);
+    setActiveDoc(null);
+    setActiveCitation(null);
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", `?compare=${selectedDocs.map((d) => d.id).join(",")}`);
+    }
+  };
+
+  // Exit Comparison Mode
+  const handleExitComparison = () => {
+    setComparisonDocs([]);
+    setSelectedDocIds([]);
+    setActiveCitation(null);
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", "/");
+    }
+  };
+
+  // Document selection handler (client-side single doc selection)
   const handleSelectDocument = (doc: DocumentItem) => {
+    setComparisonDocs([]);
     setActiveDoc(doc);
     setActiveCitation(null);
     if (typeof window !== "undefined") {
@@ -123,6 +173,8 @@ export default function UnifiedShellPage() {
   // Reset to Studio Empty State
   const handleResetActiveDoc = () => {
     setActiveDoc(null);
+    setComparisonDocs([]);
+    setSelectedDocIds([]);
     setActiveCitation(null);
     setIsSourceViewerOpen(false);
     if (typeof window !== "undefined") {
@@ -241,6 +293,8 @@ export default function UnifiedShellPage() {
         userEmail={user?.email}
         onLogout={logout}
         activeDoc={activeDoc}
+        comparisonDocs={comparisonDocs}
+        onExitComparison={handleExitComparison}
         isSidebarOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
         isSourceViewerOpen={isSourceViewerOpen}
@@ -254,6 +308,11 @@ export default function UnifiedShellPage() {
         <DocumentSidebar
           documents={documents}
           activeDocId={activeDoc?.id || null}
+          selectedDocIds={selectedDocIds}
+          onToggleSelectDoc={handleToggleSelectDoc}
+          onStartComparison={handleStartComparison}
+          onClearSelection={() => setSelectedDocIds([])}
+          isComparisonMode={comparisonDocs.length > 1}
           onSelectDoc={handleSelectDocument}
           onNewDocClick={handleResetActiveDoc}
           onDeleteDoc={(doc) => setDocToDelete(doc)}
@@ -268,9 +327,23 @@ export default function UnifiedShellPage() {
           isUploading={!!uploadingType}
         />
 
-        {/* Center Panel: Studio Empty State (no active doc) OR Chat Workspace (active doc) */}
+        {/* Center Panel: Studio Empty State (no active doc / comparison) OR Chat Workspace */}
         <main className="flex-1 flex flex-col h-full bg-cotton overflow-hidden relative">
-          {activeDoc ? (
+          {comparisonDocs.length > 1 ? (
+            <ChatWorkspace
+              key={`comp-${comparisonDocs.map((d) => d.id).sort().join("+")}`}
+              comparisonDocuments={comparisonDocs}
+              onSelectCitation={(cit) => {
+                if (!cit || !cit.contextText || cit.contextText.trim() === "" || !cit.label) {
+                  setActiveCitation(null);
+                  return;
+                }
+                setActiveCitation(cit);
+                setIsSourceViewerOpen(true);
+              }}
+              activeCitation={activeCitation}
+            />
+          ) : activeDoc ? (
             <ChatWorkspace
               key={activeDoc.id}
               document={activeDoc}
@@ -297,15 +370,15 @@ export default function UnifiedShellPage() {
           )}
         </main>
 
-        {/* Right Panel: Collapsible Source Viewer (only available when document is active) */}
-        {activeDoc && (
+        {/* Right Panel: Collapsible Source Viewer (available for active doc or comparison) */}
+        {(activeDoc || comparisonDocs.length > 1) && (
           <SourceViewerPanel
             activeCitation={activeCitation}
             isOpen={isSourceViewerOpen}
             onClose={() => setIsSourceViewerOpen(false)}
-            documentFilename={activeDoc.filename}
-            documentId={activeDoc.id}
-            docModality={activeDoc.modality}
+            documentFilename={activeDoc?.filename || comparisonDocs[0]?.filename}
+            documentId={activeDoc?.id || comparisonDocs[0]?.id}
+            docModality={activeDoc?.modality || comparisonDocs[0]?.modality}
           />
         )}
       </div>
