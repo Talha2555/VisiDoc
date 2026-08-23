@@ -30,6 +30,18 @@ Current phase: Phase 6 (Frontend) in progress. Completed: Dashboard screen fully
 - Deployment: Docker, Docker Compose
 - Observability/eval: LangSmith, Ragas
 
+## Locked Design Tokens & Stitch Screen Translation Policy
+
+When implementing or fetching ANY screen from Google Stitch, DO NOT use Stitch's generic Material-3 / Playfair / Inter values literally. ALWAYS map and cross-check against our locked project design system:
+- **Typography**: `Newsreader` (Headlines / Editorial Serif `font-serif`), `IBM Plex Sans` (Body / UI `font-sans`), `IBM Plex Mono` (Labels / Citations `font-mono`).
+- **Color Palette**:
+  - `Cotton` (`#F5F6F8` background, `#FFFFFF` surfaces, `#F1F4F8` subtle)
+  - `Ink` (`#1F2A44` primary text, `#57657E` muted, `#8E9BAE` faint)
+  - `Lens Teal` (`#0F766E` primary active, `#09534E` dark, `#E6F5F4` light)
+  - `Citation Gold` (`#B8862E` secondary accent/citations, `#FAF4EB` light)
+  - `Fog` (`#D9DEE7` structural borders, `#EBF0F6` light, `#BCC5D4` dark)
+  - Semantics: `Status Ready` (`#16A34A` / `#DCFCE7`), `Status Failed` (`#DC2626` / `#FEE2E2`).
+
 ## Folder structure - keep new files in the right place
 
 visidoc/
