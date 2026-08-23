@@ -71,63 +71,47 @@ export function AppHeader({
           <>
             <div className="h-4 w-px bg-fog mx-1 shrink-0" />
             
-            {/* Mobile View (< md): Compact, non-overflowing badge + explicit Exit button */}
-            <div className="flex md:hidden items-center gap-2 min-w-0">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-citation-gold-light border border-citation-gold/40 text-citation-gold font-mono text-[11px] font-semibold shrink-0">
-                <Sparkles className="w-3 h-3 shrink-0" />
-                <span>{comparisonDocs.length} Docs Comparing</span>
-              </span>
-
-              {onExitComparison && (
-                <button
-                  onClick={onExitComparison}
-                  className="inline-flex items-center gap-1 px-2 py-1 border border-red-200 hover:border-red-300 rounded bg-red-50/50 hover:bg-red-50 text-red-700 text-xs font-sans font-medium transition-all cursor-pointer shrink-0 shadow-2xs active:scale-95"
-                  title="Exit Comparison Mode"
-                >
-                  <X className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                  <span>Exit</span>
-                </button>
-              )}
-            </div>
-
-            {/* Desktop View (>= md): Full comparison titles and colored document pills */}
-            <div className="hidden md:flex items-center gap-3 min-w-0">
-              <div className="flex flex-col min-w-0">
-                <span className="font-mono text-[9px] uppercase tracking-widest text-ink-faint font-semibold">
-                  Comparison View ({comparisonDocs.length} Documents)
+            {/* Comparison Mode Pill & Actions */}
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-citation-gold-light border border-citation-gold/40 text-ink font-mono text-xs font-semibold shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-citation-gold shrink-0" />
+                <span className="hidden sm:inline">Comparing</span>
+                <span className="text-citation-gold font-bold">
+                  {comparisonDocs.length} Docs
                 </span>
-                <div className="flex items-center gap-1.5 min-w-0 overflow-hidden text-xs font-sans text-ink">
-                  <span className="text-ink-muted font-medium">Comparing:</span>
-                  {comparisonDocs.map((d, i) => (
-                    <React.Fragment key={d.id}>
-                      {i > 0 && <span className="text-ink-faint font-mono text-[10px]">vs</span>}
-                      <span
-                        className={`truncate max-w-[130px] lg:max-w-[180px] font-semibold px-1.5 py-0.5 rounded border text-xs ${
-                          i === 0
-                            ? "bg-lens-teal-light text-lens-teal border-lens-teal/30"
-                            : i === 1
-                            ? "bg-citation-gold-light text-citation-gold border-citation-gold/40"
-                            : i === 2
-                            ? "bg-purple-50 text-purple-700 border-purple-200"
-                            : "bg-amber-50 text-amber-800 border-amber-200"
-                        }`}
-                        title={d.filename}
-                      >
-                        {d.filename}
-                      </span>
-                    </React.Fragment>
-                  ))}
-                </div>
+              </div>
+
+              {/* Document title badges with max widths (hidden on smaller widths, visible on large screens) */}
+              <div className="hidden lg:flex items-center gap-1.5 min-w-0 overflow-hidden text-xs font-sans text-ink">
+                {comparisonDocs.map((d, i) => (
+                  <React.Fragment key={d.id}>
+                    {i > 0 && <span className="text-ink-faint font-mono text-[10px] select-none">vs</span>}
+                    <span
+                      className={`truncate max-w-[110px] xl:max-w-[150px] font-semibold px-1.5 py-0.5 rounded border text-[11px] ${
+                        i === 0
+                          ? "bg-lens-teal-light text-lens-teal border-lens-teal/30"
+                          : i === 1
+                          ? "bg-citation-gold-light text-citation-gold border-citation-gold/40"
+                          : i === 2
+                          ? "bg-purple-50 text-purple-700 border-purple-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                      title={d.filename}
+                    >
+                      {d.filename}
+                    </span>
+                  </React.Fragment>
+                ))}
               </div>
 
               {onExitComparison && (
                 <button
                   onClick={onExitComparison}
-                  className="flex items-center gap-1 px-2.5 py-1 border border-fog hover:border-ink-muted/50 rounded bg-white hover:bg-cotton text-xs font-sans text-ink transition-all cursor-pointer shrink-0 ml-1 shadow-2xs active:scale-95"
+                  className="flex items-center gap-1 px-2 py-1 border border-fog hover:border-red-300 rounded bg-white hover:bg-red-50/60 text-xs font-sans text-ink-muted hover:text-red-700 transition-all cursor-pointer shrink-0 shadow-2xs active:scale-95 ml-0.5"
                   title="Exit Comparison Mode"
                 >
-                  <span className="text-[11px] font-medium">Exit Comparison</span>
-                  <X className="w-3.5 h-3.5 text-ink-muted" />
+                  <X className="w-3.5 h-3.5 text-red-500" />
+                  <span className="text-[11px] font-medium">Exit</span>
                 </button>
               )}
             </div>
@@ -156,7 +140,7 @@ export function AppHeader({
       </div>
 
       {/* Right Actions: Source Viewer Toggle & User Profile */}
-      <div className="flex items-center gap-2 md:gap-3">
+      <div className="flex items-center gap-2 md:gap-3 shrink-0">
         {(activeDoc || isComparison) && (
           <button
             onClick={onToggleSourceViewer}
@@ -175,9 +159,9 @@ export function AppHeader({
         )}
 
         {userEmail && (
-          <div className="hidden lg:flex items-center gap-1.5 text-xs font-mono text-ink bg-cotton px-2.5 py-1 rounded border border-fog">
+          <div className="hidden xl:flex items-center gap-1.5 text-xs font-mono text-ink bg-cotton px-2.5 py-1 rounded border border-fog">
             <div className="w-1.5 h-1.5 rounded-full bg-status-ready" />
-            <span className="truncate max-w-[180px]">{userEmail}</span>
+            <span className="truncate max-w-[160px]">{userEmail}</span>
           </div>
         )}
 
