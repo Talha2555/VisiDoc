@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+import logging
+from datetime import datetime, timezone
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -8,10 +11,55 @@ import uuid
 from backend.db.session import get_db
 from backend.db.models import User
 from backend.core.security import get_password_hash, verify_password, create_access_token, decode_access_token
+from backend.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
+
+async def send_discord_signup_notification(email: str):
+    webhook_url = settings.DISCORD_SIGNUP_WEBHOOK_URL.strip() if settings.DISCORD_SIGNUP_WEBHOOK_URL else ""
+    if not webhook_url:
+        logger.debug("Discord webhook URL not configured, skipping signup notification.")
+        return
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    payload = {
+        "embeds": [
+            {
+                "title": "🎓 New VisiDoc Signup",
+                "description": "A new researcher has registered for VisiDoc.",
+                "color": 0x0F766E,  # Lens Teal #0F766E
+                "fields": [
+                    {
+                        "name": "User Email",
+                        "value": f"`{email}`",
+                        "inline": True,
+                    },
+                    {
+                        "name": "Timestamp",
+                        "value": now_iso,
+                        "inline": True,
+                    },
+                ],
+                "footer": {
+                    "text": "VisiDoc Intelligence Engine • Notification Service",
+                },
+            }
+        ]
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.post(webhook_url, json=payload)
+            if resp.status_code not in (200, 204):
+                logger.warning(f"Discord signup webhook returned status {resp.status_code}: {resp.text}")
+            else:
+                logger.info(f"Discord signup notification delivered for {email}")
+    except Exception as exc:
+        logger.warning(f"Failed to deliver Discord signup notification for {email}: {exc}")
 
 class UserCreate(BaseModel):
     email: EmailStr
@@ -44,7 +92,11 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
     return user
 
 @router.post("/register", response_model=UserResponse)
-async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
+async def register(
+    user_in: UserCreate,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
     result = await db.execute(select(User).where(User.email == user_in.email))
     existing_user = result.scalars().first()
     if existing_user:
@@ -55,6 +107,10 @@ async def register(user_in: UserCreate, db: AsyncSession = Depends(get_db)):
     db.add(new_user)
     await db.commit()
     await db.refresh(new_user)
+
+    # Fire-and-forget Discord notification (best-effort, non-blocking)
+    background_tasks.add_task(send_discord_signup_notification, user_in.email)
+
     return new_user
 
 @router.post("/login")

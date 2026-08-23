@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     LANGCHAIN_TRACING_V2: str = "false"
     LANGCHAIN_PROJECT: str = "visidoc"
     GROQ_API_KEY: str
+    DISCORD_SIGNUP_WEBHOOK_URL: str = ""
     
     class Config:
         env_file = ".env"
