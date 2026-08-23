@@ -407,29 +407,29 @@ export function DocumentSidebar({
                     onSelectDoc(doc);
                     onCloseMobile();
                   }}
-                  className={`group relative flex items-center justify-between p-2.5 rounded text-xs transition-all cursor-pointer ${selectionStyle}`}
+                  className={`group relative flex items-center justify-between py-2.5 px-3 min-h-[46px] rounded text-xs transition-all cursor-pointer ${selectionStyle}`}
                 >
-                  {/* Selection Checkbox for Comparison */}
+                  {/* Selection Checkbox for Comparison with 40px touch hit area */}
                   {isReady && onToggleSelectDoc && (
                     <div
                       onClick={(e) => {
                         e.stopPropagation();
                         onToggleSelectDoc(doc.id);
                       }}
-                      className="mr-2 shrink-0 cursor-pointer flex items-center gap-1 p-0.5"
+                      className="mr-2.5 shrink-0 cursor-pointer flex items-center gap-1.5 p-2 -my-2 -ml-1 rounded hover:bg-black/5 transition-colors"
                       title={isSelected ? "Deselect from comparison" : "Select for comparison (Max 4)"}
                     >
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => {}}
-                        className={`w-3.5 h-3.5 rounded border-fog cursor-pointer ${
+                        className={`w-4 h-4 rounded border-fog cursor-pointer ${
                           selectedIdx === 1 ? "accent-citation-gold text-citation-gold" : "accent-lens-teal text-lens-teal"
                         }`}
                       />
                       {isSelected && (
                         <span
-                          className={`font-mono text-[9px] font-bold px-1 py-0.2 rounded border uppercase tracking-wider ${
+                          className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider ${
                             selectedIdx === 0
                               ? "bg-lens-teal/10 text-lens-teal border-lens-teal/30"
                               : selectedIdx === 1
@@ -574,7 +574,7 @@ export function DocumentSidebar({
                 onStartComparison(chosenDocs);
                 onCloseMobile();
               }}
-              className="w-full py-2 px-3 bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
+              className="w-full py-2.5 px-3 min-h-[42px] bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Compare Selected ({selectedDocIds.length})</span>

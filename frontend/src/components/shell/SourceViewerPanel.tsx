@@ -212,8 +212,14 @@ export function SourceViewerPanel({
         </div>
       )}
 
+      {/* Mobile Slide-Over Backdrop */}
+      <div
+        onClick={onClose}
+        className="fixed inset-0 bg-black/40 z-40 lg:hidden backdrop-blur-2xs animate-in fade-in duration-150"
+      />
+
       {/* Right Aside Panel Container */}
-      <aside className="fixed lg:relative inset-y-0 right-0 z-30 w-full sm:w-[380px] lg:w-[420px] border-l border-fog bg-white flex flex-col h-full shrink-0 shadow-xl lg:shadow-none transition-all duration-200">
+      <aside className="fixed lg:relative inset-y-0 right-0 z-50 w-full sm:w-[380px] lg:w-[420px] border-l border-fog bg-white flex flex-col h-full shrink-0 shadow-2xl lg:shadow-none transition-all duration-200">
         {/* Source Panel Header */}
         <div className="p-3.5 px-4 border-b border-fog flex justify-between items-center bg-cotton shrink-0">
           <div className="flex items-center gap-2 overflow-hidden">
@@ -222,7 +228,7 @@ export function SourceViewerPanel({
               {activeCitation?.label || "Source Viewer"}
             </span>
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             {activeCitation && (
               <button
                 onClick={() => setIsExpandedModal(true)}
@@ -234,10 +240,11 @@ export function SourceViewerPanel({
             )}
             <button
               onClick={onClose}
-              className="p-1 text-ink-muted hover:text-ink hover:bg-white rounded transition-colors cursor-pointer"
-              title="Close panel"
+              className="flex items-center gap-1 px-2 py-1 bg-white hover:bg-cotton border border-fog hover:border-fog-dark rounded text-xs font-sans text-ink transition-all cursor-pointer shadow-2xs active:scale-95"
+              title="Close Source Panel"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5 text-ink-muted" />
+              <span className="font-medium text-[11px]">Close</span>
             </button>
           </div>
         </div>
@@ -434,6 +441,17 @@ export function SourceViewerPanel({
               </p>
             </div>
           )}
+        </div>
+
+        {/* Mobile Sticky Close Bar */}
+        <div className="lg:hidden p-3 border-t border-fog bg-cotton shrink-0">
+          <button
+            onClick={onClose}
+            className="w-full py-2.5 px-4 bg-ink hover:bg-ink/90 text-white font-sans text-xs font-medium rounded shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+          >
+            <X className="w-4 h-4" />
+            <span>Close Source Viewer</span>
+          </button>
         </div>
       </aside>
     </>

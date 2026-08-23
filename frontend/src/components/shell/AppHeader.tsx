@@ -70,7 +70,28 @@ export function AppHeader({
         {isComparison ? (
           <>
             <div className="h-4 w-px bg-fog mx-1 shrink-0" />
-            <div className="flex items-center gap-3 min-w-0">
+            
+            {/* Mobile View (< md): Compact, non-overflowing badge + explicit Exit button */}
+            <div className="flex md:hidden items-center gap-2 min-w-0">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-citation-gold-light border border-citation-gold/40 text-citation-gold font-mono text-[11px] font-semibold shrink-0">
+                <Sparkles className="w-3 h-3 shrink-0" />
+                <span>{comparisonDocs.length} Docs Comparing</span>
+              </span>
+
+              {onExitComparison && (
+                <button
+                  onClick={onExitComparison}
+                  className="inline-flex items-center gap-1 px-2 py-1 border border-red-200 hover:border-red-300 rounded bg-red-50/50 hover:bg-red-50 text-red-700 text-xs font-sans font-medium transition-all cursor-pointer shrink-0 shadow-2xs active:scale-95"
+                  title="Exit Comparison Mode"
+                >
+                  <X className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                  <span>Exit</span>
+                </button>
+              )}
+            </div>
+
+            {/* Desktop View (>= md): Full comparison titles and colored document pills */}
+            <div className="hidden md:flex items-center gap-3 min-w-0">
               <div className="flex flex-col min-w-0">
                 <span className="font-mono text-[9px] uppercase tracking-widest text-ink-faint font-semibold">
                   Comparison View ({comparisonDocs.length} Documents)
@@ -81,7 +102,7 @@ export function AppHeader({
                     <React.Fragment key={d.id}>
                       {i > 0 && <span className="text-ink-faint font-mono text-[10px]">vs</span>}
                       <span
-                        className={`truncate max-w-[130px] md:max-w-[170px] font-semibold px-1.5 py-0.5 rounded border text-xs ${
+                        className={`truncate max-w-[130px] lg:max-w-[180px] font-semibold px-1.5 py-0.5 rounded border text-xs ${
                           i === 0
                             ? "bg-lens-teal-light text-lens-teal border-lens-teal/30"
                             : i === 1
@@ -102,10 +123,10 @@ export function AppHeader({
               {onExitComparison && (
                 <button
                   onClick={onExitComparison}
-                  className="flex items-center gap-1 px-2 py-1 border border-fog hover:border-ink-muted/50 rounded bg-white hover:bg-cotton text-xs font-sans text-ink transition-all cursor-pointer shrink-0 ml-1 shadow-2xs"
+                  className="flex items-center gap-1 px-2.5 py-1 border border-fog hover:border-ink-muted/50 rounded bg-white hover:bg-cotton text-xs font-sans text-ink transition-all cursor-pointer shrink-0 ml-1 shadow-2xs active:scale-95"
                   title="Exit Comparison Mode"
                 >
-                  <span className="hidden md:inline text-[11px] font-medium">Exit Comparison</span>
+                  <span className="text-[11px] font-medium">Exit Comparison</span>
                   <X className="w-3.5 h-3.5 text-ink-muted" />
                 </button>
               )}
