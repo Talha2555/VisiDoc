@@ -117,9 +117,6 @@ export default function UnifiedShellPage() {
     setActiveCitation(null);
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", `?doc=${doc.id}`);
-      if (window.innerWidth >= 1280) {
-        setIsSourceViewerOpen(true);
-      }
     }
   };
 
@@ -278,6 +275,10 @@ export default function UnifiedShellPage() {
               key={activeDoc.id}
               document={activeDoc}
               onSelectCitation={(cit) => {
+                if (!cit || !cit.contextText || cit.contextText.trim() === "" || !cit.label) {
+                  setActiveCitation(null);
+                  return;
+                }
                 setActiveCitation(cit);
                 setIsSourceViewerOpen(true);
               }}

@@ -220,21 +220,31 @@ async def run_chat_pipeline(
     
     llm = get_llm()
     
-    # 2. Extract citations
-    citations_list = []
-    for doc_chunk in docs:
-        if "formatted_timestamp" in doc_chunk.metadata:
-            citations_list.append(doc_chunk.metadata["formatted_timestamp"])
-        elif "page_number" in doc_chunk.metadata:
-            citations_list.append(str(doc_chunk.metadata["page_number"]))
-    citations = list(set(citations_list))
-    
-    # 3. Format context and images
+    # 2. Format context with source tags and build citation mapping
     context_texts = []
     images_content = []
+    chunk_citation_map = {}
+    valid_doc_citations = set()
     
     for doc_chunk in docs:
-        context_texts.append(doc_chunk.page_content)
+        cit_key = None
+        if "formatted_timestamp" in doc_chunk.metadata:
+            cit_key = str(doc_chunk.metadata["formatted_timestamp"])
+            tag = f"[Timestamp {cit_key}]"
+        elif "page_number" in doc_chunk.metadata:
+            cit_key = str(doc_chunk.metadata["page_number"])
+            tag = f"[Page {cit_key}]"
+        else:
+            tag = "[Context]"
+
+        if cit_key:
+            valid_doc_citations.add(cit_key)
+            if cit_key not in chunk_citation_map:
+                chunk_citation_map[cit_key] = []
+            chunk_citation_map[cit_key].append(doc_chunk.page_content)
+
+        context_texts.append(f"{tag}\n{doc_chunk.page_content}")
+
         if doc_chunk.metadata.get("type") in ["image", "video_frame"]:
             image_id = doc_chunk.metadata.get("image_id")
             ext = doc_chunk.metadata.get("ext", "png")
@@ -248,15 +258,17 @@ async def run_chat_pipeline(
                         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_image}"}}
                     )
 
-    context_text = "\n\n".join(context_texts)
+    context_text = "\n\n---\n\n".join(context_texts)
     
     system_prompt = (
         "You are an expert AI research assistant answering questions based on the provided document context and conversation history.\n\n"
         "Guidelines:\n"
         "- Synthesize and explain in your own words rather than restating the document's structure, section headers, or bullet points verbatim.\n"
         "- Prioritize explaining WHY something matters and how concepts connect, not just listing what the document says.\n"
-        "- Keep your response concise — favor a tight, high-signal synthesis over an exhaustive point-by-point restatement, unless the user explicitly asks for a detailed breakdown.\n"
-        "- Ground your answers strictly in the provided document context. If the document context does not contain sufficient information, state that you do not know.\n"
+        "- Keep your response concise, high-signal, and well-structured.\n"
+        "- Ground your answers strictly in the provided Document Context. For every factual claim, finding, definition, or metric drawn from the Document Context, cite the specific page or timestamp using inline brackets (e.g. [Pg. 3] or [02:15]).\n"
+        "- If an answer is derived purely from conversational memory / conversation history (such as recalling the user's name, user preferences, clarifications, or previous chat exchanges) rather than document content, answer naturally and DO NOT include any document citation brackets.\n"
+        "- If the question cannot be answered from the document context or conversation history, state clearly that the document does not contain that information.\n"
         "- Use the prior conversation turns to resolve pronouns, references, follow-ups, and user context within this research session.\n\n"
         f"Document Context:\n{context_text}"
     )
@@ -289,6 +301,36 @@ async def run_chat_pipeline(
     else:
         answer = str(response_content)
     
+    # 3. Extract and verify citations from the actual answer text
+    import re
+    inline_matches = re.findall(
+        r'\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
+        answer,
+        flags=re.IGNORECASE
+    )
+    
+    citations = []
+    seen_citations = set()
+    for pg_match, ts_match in inline_matches:
+        val = pg_match or ts_match
+        if val and val in valid_doc_citations and val not in seen_citations:
+            seen_citations.add(val)
+            citations.append(val)
+
+    # If the answer was conversational memory / greeting / unsupported by document context:
+    # suppress citations and retrieved_contexts completely
+    if not citations:
+        retrieved_contexts = []
+    else:
+        retrieved_contexts = []
+        for cit in citations:
+            for text in chunk_citation_map.get(cit, []):
+                if text not in retrieved_contexts:
+                    retrieved_contexts.append(text)
+        # Fallback to all retrieved chunks if none matched directly
+        if not retrieved_contexts:
+            retrieved_contexts = [doc.page_content for doc in docs]
+    
     # Update Exact & Semantic Cache only if standalone (no prior conversation history)
     if not has_history:
         try:
@@ -309,7 +351,7 @@ async def run_chat_pipeline(
         except Exception as e:
             print(f"WARNING: Failed to update Semantic Cache: {e}", flush=True)
 
-    return answer, citations, [doc.page_content for doc in docs]
+    return answer, citations, retrieved_contexts
 
 
 @router.post("/", response_model=ChatResponse)

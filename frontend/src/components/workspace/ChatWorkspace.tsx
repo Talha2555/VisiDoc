@@ -59,18 +59,22 @@ export function ChatWorkspace({
           setDocDetails(statusData);
           if (historyData && historyData.length > 0) {
             setMessages(historyData);
-            // If there's a recent AI message with citations and no citation selected yet, open first citation
-            const lastAiMsgWithCits = [...historyData].reverse().find((m) => m.role === "ai" && m.citations && m.citations.length > 0);
-            if (lastAiMsgWithCits && lastAiMsgWithCits.citations && lastAiMsgWithCits.citations.length > 0) {
-              const cit = lastAiMsgWithCits.citations[0];
-              const isTimestamp = cit.includes(":");
-              onSelectCitation({
-                label: isTimestamp ? `Timestamp ${cit}` : `Page ${cit}`,
-                contextText: `Referenced content from citation [${cit}].`,
-                pageNumber: !isTimestamp ? cit : undefined,
-                timestamp: isTimestamp ? cit : undefined,
-                messageId: lastAiMsgWithCits.id,
-              });
+            // If there's a recent AI message with valid citations and no citation selected yet, open first citation
+            const lastAiMsgWithCits = [...historyData]
+              .reverse()
+              .find((m) => m.role === "ai" && m.citations && m.citations.some((c) => c && c.trim().length > 0));
+            if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
+              const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
+              if (validCit) {
+                const isTimestamp = validCit.includes(":");
+                onSelectCitation({
+                  label: isTimestamp ? `Timestamp ${validCit}` : `Page ${validCit}`,
+                  contextText: `Referenced content from citation [${validCit}].`,
+                  pageNumber: !isTimestamp ? validCit : undefined,
+                  timestamp: isTimestamp ? validCit : undefined,
+                  messageId: lastAiMsgWithCits.id,
+                });
+              }
             }
           }
 
@@ -119,7 +123,8 @@ export function ChatWorkspace({
     messageId: string,
     retrievedContexts?: string[]
   ) => {
-    const contexts = retrievedContexts || [];
+    if (!citation || !citation.trim()) return;
+    const contexts = (retrievedContexts || []).filter((c) => c && c.trim().length > 0);
     const contextText =
       contexts.length > 0
         ? contexts[0]
@@ -158,22 +163,24 @@ export function ChatWorkspace({
     try {
       const response = await api.sendMessage(document.id, query);
 
+      const validCitations = (response.citations || []).filter((c) => c && c.trim().length > 0);
+
       const aiMessageId = `ai-${Date.now()}`;
       const newAiMsg: ChatMessage = {
         id: aiMessageId,
         role: "ai",
         content: response.answer,
-        citations: response.citations || [],
+        citations: validCitations,
         retrieved_contexts: response.retrieved_contexts || [],
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
 
       setMessages((prev) => [...prev, newAiMsg]);
 
-      // Automatically select first citation if present
-      if (response.citations && response.citations.length > 0) {
+      // Automatically select first citation ONLY if valid citations are present
+      if (validCitations.length > 0) {
         handleCitationClick(
-          response.citations[0],
+          validCitations[0],
           aiMessageId,
           response.retrieved_contexts
         );
