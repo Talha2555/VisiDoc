@@ -101,14 +101,17 @@ Phase 6 persistent 3-panel application shell (NotebookLM pattern) implemented an
 - Chat history resumption on mount: `GET /api/chat/history/{document_id}` restores existing messages, timestamps, and interactive citations upon selecting/reopening documents (`a6be7dd`).
 - Multi-turn conversation memory: `run_chat_pipeline` injects sliding-window chronological history (up to 3 full turns = 6 messages) into generation context, enabling user context retention, pronoun resolution, and follow-up disambiguation with active-session cache bypass (`99497ba`).
 
+- Conversational Memory vs. Grounded Document Citation Suppression: Verified and fixed (`2c5819f`). Memory-only turns return empty citations and do not trigger phantom Source Viewer popups.
+- Multi-Document Comparison: Implemented and verified end-to-end across backend and frontend (`cc4b763`, `c0b9850`):
+  - Balanced Cross-Document Retrieval with strict max document limit ($N \le 4$), per-document chunk budget allocation ($K = 8$ total, $\max(2, 8 // N)$ per doc), and per-doc floor warning.
+  - Backward-compatible `session_key` DB schema migration (`multi:docA_id+docB_id`) supporting multi-turn conversation memory in comparison mode.
+  - Multi-document cascading deletion on document removal.
+  - Disambiguated citations (`[Doc Name, Pg. X]`) and dynamic comparative starter questions synthesized from participating documents' cached queries.
+  - Multi-selection UI in `DocumentSidebar`, `AppHeader` comparison mode banner, and unified `SourceViewerPanel` document routing.
+
 REMAINING TODO / NEXT UP:
-1. Visible Inline Citation References:
-   - Ensure chat responses display visible inline citation reference chips (e.g. `[Pg. 8]` or `[03:24]`) directly adjacent to/within the assistant's answer text, rather than citations only living inside the right Source Viewer panel. The Source Viewer panel serves as the deep inspection detail view upon clicking an inline chip.
-2. Conversational Memory vs. Grounded Document Citation Suppression:
-   - When an answer is derived purely from conversational memory (e.g. recalling user identity, conversational preferences, or resolving earlier chat references) rather than retrieved document chunks, conditionally suppress page/timestamp citations (`citations = []`).
-   - Investigate and update `run_chat_pipeline` to distinguish whether an answer (or answer sub-part) was grounded in retrieved document context vs. conversation history, ensuring citations are only attached when document content is genuinely used for attribution.
-3. Center panel Studio Empty State redesign — visual enhancement for first-time / unselected state.
-4. Full click-through polish of any remaining secondary interactive elements in the shell.
+1. Center panel Studio Empty State redesign — visual enhancement for first-time / unselected state.
+2. Full click-through polish of any remaining secondary interactive elements in the shell.
 
 
 
