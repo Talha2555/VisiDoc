@@ -466,7 +466,11 @@ async def delete_document(
 
     # Step 2: Delete from Database (Explicit dual-layer transaction + commit)
     await db.execute(delete(ProcessingStatus).where(ProcessingStatus.document_id == doc_uuid))
-    await db.execute(delete(ChatHistory).where(ChatHistory.document_id == doc_uuid))
+    await db.execute(
+        delete(ChatHistory).where(
+            (ChatHistory.document_id == doc_uuid) | (ChatHistory.session_key.like(f"%{document_id}%"))
+        )
+    )
     await db.execute(delete(Document).where(Document.id == doc_uuid))
     await db.commit()
 

@@ -26,8 +26,11 @@ import redis.asyncio as redis_async
 
 router = APIRouter()
 
+MAX_COMPARISON_DOCS = 4
+
 class ChatRequest(BaseModel):
-    document_id: str
+    document_id: str | None = None
+    document_ids: list[str] | None = None
     query: str
     bypass_cache: bool = False
 
@@ -45,25 +48,33 @@ def get_llm():
 
 @traceable(run_type="chain", name="VisiDoc Chat Pipeline")
 async def run_chat_pipeline(
-    document_id: str,
+    document_ids: list[str],
     query: str,
     user_id: str,
+    doc_metadata_map: dict[str, dict] | None = None,
     bypass_cache: bool = False,
     history_turns: list[dict] = None
 ) -> tuple[str, list[str], list[str]]:
     t0 = time.time()
     history_turns = history_turns or []
     has_history = len(history_turns) > 0
+    doc_metadata_map = doc_metadata_map or {}
     
-    # 1. Exact String Cache (L1 Cache) - only applicable for cold queries without active history context
+    sorted_doc_ids = sorted(document_ids)
+    is_multi_doc = len(sorted_doc_ids) > 1
+    
+    # 1. Exact String Cache (L1 Cache) - scoped by multi-doc composite or single-doc
     query_hash = hashlib.sha256(query.encode()).hexdigest()
-    exact_cache_key = f"exact_cache:{document_id}:{query_hash}"
+    if is_multi_doc:
+        multi_key = "+".join(sorted_doc_ids)
+        exact_cache_key = f"exact_cache:multi:{multi_key}:{query_hash}"
+    else:
+        exact_cache_key = f"exact_cache:{sorted_doc_ids[0]}:{query_hash}"
     
     redis_client = redis_async.from_url(settings.REDIS_URL)
     
     if not bypass_cache and not has_history:
         try:
-            print(f"DEBUG: exact_cache_key = {exact_cache_key}", flush=True)
             exact_match = await redis_client.get(exact_cache_key)
             if exact_match:
                 raw_data = exact_match.decode("utf-8")
@@ -76,7 +87,7 @@ async def run_chat_pipeline(
                     citations = []
 
                 print(
-                    f"INFO: EXACT CACHE HIT: User {user_id} | Doc {document_id} | "
+                    f"INFO: EXACT CACHE HIT: User {user_id} | Docs {sorted_doc_ids} | "
                     f"Query: '{query}' | Time: {time.time() - t0:.3f}s",
                     flush=True
                 )
@@ -85,9 +96,8 @@ async def run_chat_pipeline(
         except Exception as e:
             print(f"WARNING: Exact Cache lookup error: {e}", flush=True)
 
-    # 2. Semantic Cache (L2 Cache) - only applicable for cold queries without active history context
+    # 2. Semantic Cache (L2 Cache)
     embeddings = get_embeddings()
-    
     cache_store = Redis(
         redis_url=settings.REDIS_URL,
         index_name="semantic_cache",
@@ -98,41 +108,26 @@ async def run_chat_pipeline(
         },
     )
     
+    cache_tag = f"multi:{'+'.join(sorted_doc_ids)}" if is_multi_doc else sorted_doc_ids[0]
+    
     if not bypass_cache and not has_history:
         try:
-            from redis.exceptions import ResponseError
             try:
-                filter_str = f'@document_id:{{"{document_id}"}}'
-                
-                t_emb_start = time.time()
                 results = cache_store.similarity_search_with_score(
-                    query, 
-                    k=1, 
-                    filter=filter_str
+                    query,
+                    k=1,
+                    filter=f"@document_id:{{{cache_tag}}}"
                 )
-                t_search_end = time.time()
-                
-                print(f"INSTRUMENTATION: cache_store.similarity_search_with_score took {t_search_end - t_emb_start:.3f}s", flush=True)
-                
-            except ResponseError as e:
-                if "Unknown Index name" in str(e):
-                    results = []
+            except Exception as e:
+                err_msg = str(e)
+                if "Syntax error" in err_msg or "filter" in err_msg.lower():
+                    results = cache_store.similarity_search_with_score(query, k=1)
                 else:
                     raise e
-            except Exception as e:
-                print(f"WARNING: Semantic Cache filter fallback: {e}", flush=True)
-                results = []
-
             if results:
                 cached_doc, score = results[0]
                 similarity = 1.0 - score
-                
                 if similarity >= 0.92:
-                    print(
-                        f"INFO: CACHE HIT: User {user_id} | Doc {document_id} | "
-                        f"Query: '{query}' | Matched: '{cached_doc.page_content}' | Score: {similarity:.4f}",
-                        flush=True
-                    )
                     answer = cached_doc.metadata.get("answer", "")
                     raw_citations = cached_doc.metadata.get("citations", [])
                     if isinstance(raw_citations, str):
@@ -144,83 +139,72 @@ async def run_chat_pipeline(
                         citations = raw_citations
                     else:
                         citations = []
-                    
                     ls.set_run_metadata(cache_status="hit_l2", semantic_score=similarity)
                     return answer, citations, [cached_doc.page_content]
-                else:
-                    print(
-                        f"INFO: CACHE MISS (low score): User {user_id} | Doc {document_id} | "
-                        f"Query: '{query}' | Best Match: '{cached_doc.page_content}' | Score: {similarity:.4f}",
-                        flush=True
-                    )
-            else:
-                print(
-                    f"INFO: CACHE MISS (no matches): User {user_id} | Doc {document_id} | "
-                    f"Query: '{query}'",
-                    flush=True
-                )
-                
         except Exception as e:
-            print(f"WARNING: Semantic Cache lookup error (proceeding with generation): {e}", flush=True)
+            print(f"WARNING: Semantic Cache lookup error: {e}", flush=True)
 
     ls.set_run_metadata(cache_status="miss" if not has_history else "bypassed_history_context")
 
-    # RAG setup: Balanced Multimodal Retrieval
+    # 3. Cross-Document Balanced Multimodal Retrieval
     vector_store = get_vector_store()
+    total_budget = 8 if is_multi_doc else 6
+    per_doc_quota = max(2, total_budget // len(sorted_doc_ids))
     
-    # Step 1: Base search across all chunks for this document
-    base_filter = models.Filter(
-        must=[
-            models.FieldCondition(
-                key="metadata.document_id",
-                match=models.MatchValue(value=document_id),
-            )
-        ]
-    )
-    all_results = vector_store.similarity_search(query, k=6, filter=base_filter)
+    all_retrieved_docs = []
     
-    text_chunks = [d for d in all_results if d.metadata.get("type") not in ["image", "video_frame"]]
-    visual_chunks = [d for d in all_results if d.metadata.get("type") in ["image", "video_frame"]]
-    
-    # Step 2: If visual chunks are available in the document but were crowded out, retrieve top visual chunks
-    if len(visual_chunks) < 2:
-        visual_filter = models.Filter(
+    for doc_id in sorted_doc_ids:
+        doc_filename = doc_metadata_map.get(doc_id, {}).get("filename", f"Doc {doc_id[:8]}")
+        base_filter = models.Filter(
             must=[
-                models.FieldCondition(key="metadata.document_id", match=models.MatchValue(value=document_id)),
-                models.Filter(
-                    should=[
-                        models.FieldCondition(key="metadata.type", match=models.MatchValue(value="image")),
-                        models.FieldCondition(key="metadata.type", match=models.MatchValue(value="video_frame")),
-                    ]
+                models.FieldCondition(
+                    key="metadata.document_id",
+                    match=models.MatchValue(value=doc_id),
                 )
             ]
         )
-        try:
-            extra_visual = vector_store.similarity_search(query, k=2, filter=visual_filter)
-            for vd in extra_visual:
-                if not any(vd.page_content == existing.page_content for existing in visual_chunks):
-                    visual_chunks.append(vd)
-        except Exception as e:
-            print(f"WARNING: Visual filter search error: {e}", flush=True)
-            
-    # Combine: allocate up to 4 text/audio slots + up to 2 visual slots
-    if visual_chunks:
-        docs = text_chunks[:4] + visual_chunks[:2]
-    else:
-        # Graceful fallback for text-only or audio-only documents
-        docs = all_results[:6]
+        doc_results = vector_store.similarity_search(query, k=per_doc_quota + 2, filter=base_filter)
         
+        # Floor warning check
+        if len(doc_results) < per_doc_quota:
+            print(
+                f"WARNING: Document '{doc_filename}' (ID: {doc_id}) returned {len(doc_results)} chunks (below floor quota {per_doc_quota})",
+                flush=True
+            )
+            
+        text_chunks = [d for d in doc_results if d.metadata.get("type") not in ["image", "video_frame"]]
+        visual_chunks = [d for d in doc_results if d.metadata.get("type") in ["image", "video_frame"]]
+        
+        # Visual slot preservation per document
+        if visual_chunks:
+            doc_selected = text_chunks[: max(1, per_doc_quota - 1)] + visual_chunks[:1]
+        else:
+            doc_selected = text_chunks[:per_doc_quota]
+            
+        for d in doc_selected:
+            d.metadata["doc_filename"] = doc_filename
+            d.metadata["source_doc_id"] = doc_id
+        all_retrieved_docs.extend(doc_selected)
+        
+    docs = all_retrieved_docs[:total_budget]
+    
     text_count = sum(1 for d in docs if d.metadata.get("type") not in ["image", "video_frame"])
     visual_count = sum(1 for d in docs if d.metadata.get("type") in ["image", "video_frame"])
     print(
-        f"INFO: BALANCED RETRIEVAL: Doc {document_id} | Total: {len(docs)} (Text/Audio: {text_count}, Visual: {visual_count}) | History turns: {len(history_turns)} | Query: '{query}'",
+        f"INFO: BALANCED RETRIEVAL: Docs {sorted_doc_ids} | Total: {len(docs)} (Text/Audio: {text_count}, Visual: {visual_count}) | History turns: {len(history_turns)} | Query: '{query}'",
         flush=True
     )
-    ls.set_run_metadata(retrieved_text_count=text_count, retrieved_visual_count=visual_count, history_turn_count=len(history_turns))
-    
+    ls.set_run_metadata(
+        retrieved_total=len(docs),
+        retrieved_text_count=text_count,
+        retrieved_visual_count=visual_count,
+        doc_count=len(sorted_doc_ids),
+        history_turn_count=len(history_turns)
+    )
+
     llm = get_llm()
     
-    # 2. Format context with source tags and build citation mapping
+    # 4. Format context with source tags and build citation mapping
     context_texts = []
     images_content = []
     chunk_citation_map = {}
@@ -228,20 +212,37 @@ async def run_chat_pipeline(
     
     for doc_chunk in docs:
         cit_key = None
+        doc_fname = doc_chunk.metadata.get("doc_filename", "Document")
+        doc_sid = doc_chunk.metadata.get("source_doc_id", "")
+        
         if "formatted_timestamp" in doc_chunk.metadata:
-            cit_key = str(doc_chunk.metadata["formatted_timestamp"])
-            tag = f"[Timestamp {cit_key}]"
+            raw_ts = str(doc_chunk.metadata["formatted_timestamp"])
+            cit_key = f"{doc_fname}, {raw_ts}" if is_multi_doc else raw_ts
+            tag = f"[Source: {doc_fname} | Timestamp {raw_ts}]"
+            valid_doc_citations.add(raw_ts)
+            valid_doc_citations.add(cit_key)
         elif "page_number" in doc_chunk.metadata:
-            cit_key = str(doc_chunk.metadata["page_number"])
-            tag = f"[Page {cit_key}]"
+            raw_pg = str(doc_chunk.metadata["page_number"])
+            cit_key = f"{doc_fname}, Pg. {raw_pg}" if is_multi_doc else raw_pg
+            tag = f"[Source: {doc_fname} | Page {raw_pg}]"
+            valid_doc_citations.add(raw_pg)
+            valid_doc_citations.add(cit_key)
+            valid_doc_citations.add(f"Pg. {raw_pg}")
+            valid_doc_citations.add(f"Page {raw_pg}")
         else:
-            tag = "[Context]"
+            tag = f"[Source: {doc_fname}]"
 
         if cit_key:
-            valid_doc_citations.add(cit_key)
             if cit_key not in chunk_citation_map:
                 chunk_citation_map[cit_key] = []
             chunk_citation_map[cit_key].append(doc_chunk.page_content)
+            # Also store under raw page/timestamp
+            raw_val = doc_chunk.metadata.get("page_number") or doc_chunk.metadata.get("formatted_timestamp")
+            if raw_val:
+                raw_str = str(raw_val)
+                if raw_str not in chunk_citation_map:
+                    chunk_citation_map[raw_str] = []
+                chunk_citation_map[raw_str].append(doc_chunk.page_content)
 
         context_texts.append(f"{tag}\n{doc_chunk.page_content}")
 
@@ -260,32 +261,45 @@ async def run_chat_pipeline(
 
     context_text = "\n\n---\n\n".join(context_texts)
     
-    system_prompt = (
-        "You are an expert AI research assistant answering questions based on the provided document context and conversation history.\n\n"
-        "Guidelines:\n"
-        "- Synthesize and explain in your own words rather than restating the document's structure, section headers, or bullet points verbatim.\n"
-        "- Prioritize explaining WHY something matters and how concepts connect, not just listing what the document says.\n"
-        "- Keep your response concise, high-signal, and well-structured.\n"
-        "- Ground your answers strictly in the provided Document Context. For every factual claim, finding, definition, or metric drawn from the Document Context, cite the specific page or timestamp using inline brackets (e.g. [Pg. 3] or [02:15]).\n"
-        "- If an answer is derived purely from conversational memory / conversation history (such as recalling the user's name, user preferences, clarifications, or previous chat exchanges) rather than document content, answer naturally and DO NOT include any document citation brackets.\n"
-        "- If the question cannot be answered from the document context or conversation history, state clearly that the document does not contain that information.\n"
-        "- Use the prior conversation turns to resolve pronouns, references, follow-ups, and user context within this research session.\n\n"
-        f"Document Context:\n{context_text}"
-    )
+    if is_multi_doc:
+        doc_names_list = ", ".join(f"'{doc_metadata_map.get(did, {}).get('filename', did)}'" for did in sorted_doc_ids)
+        system_prompt = (
+            f"You are an expert AI research assistant performing a multi-document comparison across: {doc_names_list}.\n\n"
+            "Guidelines:\n"
+            "- Compare, synthesize, and contrast findings, methodologies, architecture, and metrics across the documents.\n"
+            "- Clearly identify which document each insight or metric comes from.\n"
+            "- Keep your response concise, high-signal, and well-structured with clear comparison points.\n"
+            "- Ground your answers strictly in the provided Document Context. For every factual claim, finding, definition, or metric drawn from a document, cite the specific document and page or timestamp using inline brackets (e.g. [Document Title, Pg. 3] or [Document Title, 02:15]).\n"
+            "- If an answer is derived purely from conversational memory / conversation history rather than document content, answer naturally and DO NOT include any document citation brackets.\n"
+            "- If the question cannot be answered from the document context or conversation history, state clearly what is missing.\n"
+            "- Use prior conversation turns to resolve follow-up comparisons.\n\n"
+            f"Document Context:\n{context_text}"
+        )
+    else:
+        system_prompt = (
+            "You are an expert AI research assistant answering questions based on the provided document context and conversation history.\n\n"
+            "Guidelines:\n"
+            "- Synthesize and explain in your own words rather than restating the document's structure, section headers, or bullet points verbatim.\n"
+            "- Prioritize explaining WHY something matters and how concepts connect, not just listing what the document says.\n"
+            "- Keep your response concise, high-signal, and well-structured.\n"
+            "- Ground your answers strictly in the provided Document Context. For every factual claim, finding, definition, or metric drawn from the Document Context, cite the specific page or timestamp using inline brackets (e.g. [Pg. 3] or [02:15]).\n"
+            "- If an answer is derived purely from conversational memory / conversation history rather than document content, answer naturally and DO NOT include any document citation brackets.\n"
+            "- If the question cannot be answered from the document context or conversation history, state clearly that the document does not contain that information.\n"
+            "- Use the prior conversation turns to resolve pronouns, references, follow-ups, and user context within this research session.\n\n"
+            f"Document Context:\n{context_text}"
+        )
     
     from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
     human_content = [{"type": "text", "text": query}] + images_content
     
     messages = [SystemMessage(content=system_prompt)]
     
-    # Inject prior conversation turns chronologically (oldest to newest)
     for turn in history_turns:
         if turn.get("role") == "user":
             messages.append(HumanMessage(content=turn.get("content", "")))
         elif turn.get("role") == "ai":
             messages.append(AIMessage(content=turn.get("content", "")))
             
-    # Append current turn
     messages.append(HumanMessage(content=human_content))
     
     response_content = llm.invoke(messages).content
@@ -301,9 +315,15 @@ async def run_chat_pipeline(
     else:
         answer = str(response_content)
     
-    # 3. Extract and verify citations from the actual answer text
+    # 5. Extract and verify citations from actual answer text
     import re
-    inline_matches = re.findall(
+    # Match [Doc Name, Pg. 3] or [Pg. 3] or [02:15]
+    inline_matches_multi = re.findall(
+        r'\[([^\]]+?),\s*(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[([^\]]+?),\s*(\d{1,2}:\d{2})\]',
+        answer,
+        flags=re.IGNORECASE
+    )
+    inline_matches_single = re.findall(
         r'\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
         answer,
         flags=re.IGNORECASE
@@ -311,14 +331,33 @@ async def run_chat_pipeline(
     
     citations = []
     seen_citations = set()
-    for pg_match, ts_match in inline_matches:
-        val = pg_match or ts_match
-        if val and val in valid_doc_citations and val not in seen_citations:
-            seen_citations.add(val)
-            citations.append(val)
+    
+    # Parse multi-doc formatted citations first
+    for doc_m, pg_m, doc_m2, ts_m in inline_matches_multi:
+        doc_part = (doc_m or doc_m2).strip()
+        val_part = pg_m or ts_m
+        full_cit = f"{doc_part}, Pg. {val_part}" if pg_m else f"{doc_part}, {val_part}"
+        if full_cit not in seen_citations:
+            seen_citations.add(full_cit)
+            citations.append(full_cit)
 
-    # If the answer was conversational memory / greeting / unsupported by document context:
-    # suppress citations and retrieved_contexts completely
+    # Parse single citations
+    for pg_match, ts_match in inline_matches_single:
+        val = pg_match or ts_match
+        if val and val in valid_doc_citations:
+            # If multi-doc, find which doc it belongs to
+            matched_full = None
+            if is_multi_doc:
+                for full_key in chunk_citation_map:
+                    if full_key.endswith(f"Pg. {val}") or full_key.endswith(val):
+                        matched_full = full_key
+                        break
+            cit_to_add = matched_full if matched_full else val
+            if cit_to_add not in seen_citations:
+                seen_citations.add(cit_to_add)
+                citations.append(cit_to_add)
+
+    # If conversational memory or no citations
     if not citations:
         retrieved_contexts = []
     else:
@@ -327,11 +366,10 @@ async def run_chat_pipeline(
             for text in chunk_citation_map.get(cit, []):
                 if text not in retrieved_contexts:
                     retrieved_contexts.append(text)
-        # Fallback to all retrieved chunks if none matched directly
         if not retrieved_contexts:
             retrieved_contexts = [doc.page_content for doc in docs]
     
-    # Update Exact & Semantic Cache only if standalone (no prior conversation history)
+    # Update Exact & Semantic Cache only if standalone
     if not has_history:
         try:
             cache_payload = json.dumps({"answer": answer, "citations": citations})
@@ -343,7 +381,7 @@ async def run_chat_pipeline(
             cache_store.add_texts(
                 texts=[query],
                 metadatas=[{
-                    "document_id": document_id,
+                    "document_id": cache_tag,
                     "answer": answer,
                     "citations": json.dumps(citations)
                 }]
@@ -360,44 +398,92 @@ async def chat_with_document(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    # Verify document belongs to user and is ready
-    try:
-        doc_uuid = uuid.UUID(request.document_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid document ID format")
+    target_doc_ids = []
+    if request.document_ids and len(request.document_ids) > 0:
+        target_doc_ids = [str(d).strip() for d in request.document_ids if str(d).strip()]
+    elif request.document_id:
+        target_doc_ids = [request.document_id.strip()]
 
-    doc = await db.get(Document, doc_uuid)
-    if not doc or doc.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Document not found.")
-    if doc.status != "ready":
-        raise HTTPException(status_code=400, detail="Document is not ready for querying.")
-    
-    # Fetch prior conversation history for this document (up to 6 rows = 3 full turns)
-    history_res = await db.execute(
-        select(ChatHistory)
-        .where(ChatHistory.document_id == doc.id)
-        .order_by(ChatHistory.created_at.desc())
-        .limit(6)
+    if not target_doc_ids:
+        raise HTTPException(status_code=400, detail="At least one document_id or document_ids must be provided")
+
+    if len(target_doc_ids) > MAX_COMPARISON_DOCS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Comparison limit exceeded: Maximum {MAX_COMPARISON_DOCS} documents can be compared simultaneously"
+        )
+
+    # Verify documents belong to user and are in ready status
+    try:
+        doc_uuids = [uuid.UUID(did) for did in target_doc_ids]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid document ID format in document list")
+
+    docs_query = await db.execute(
+        select(Document).where(Document.id.in_(doc_uuids), Document.user_id == current_user.id)
     )
-    # Order chronologically: oldest to newest
+    db_docs = docs_query.scalars().all()
+    if len(db_docs) != len(target_doc_ids):
+        raise HTTPException(status_code=404, detail="One or more documents not found or access denied")
+
+    not_ready = [d.filename for d in db_docs if d.status != "ready"]
+    if not_ready:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Documents not ready for querying: {', '.join(not_ready)}"
+        )
+
+    doc_metadata_map = {
+        str(d.id): {"filename": d.filename, "modality": d.modality}
+        for d in db_docs
+    }
+
+    is_multi_doc = len(target_doc_ids) > 1
+    sorted_doc_ids = sorted(target_doc_ids)
+    session_key = f"multi:{'+'.join(sorted_doc_ids)}" if is_multi_doc else sorted_doc_ids[0]
+
+    # Fetch prior conversation history for this session (up to 6 rows = 3 full turns)
+    if is_multi_doc:
+        history_res = await db.execute(
+            select(ChatHistory)
+            .where(
+                ChatHistory.user_id == current_user.id,
+                ChatHistory.session_key == session_key
+            )
+            .order_by(ChatHistory.created_at.desc())
+            .limit(6)
+        )
+    else:
+        history_res = await db.execute(
+            select(ChatHistory)
+            .where(
+                ChatHistory.user_id == current_user.id,
+                (ChatHistory.session_key == session_key) | ((ChatHistory.document_id == doc_uuids[0]) & (ChatHistory.session_key == None))
+            )
+            .order_by(ChatHistory.created_at.desc())
+            .limit(6)
+        )
+
     recent_history_rows = list(reversed(history_res.scalars().all()))
     history_turns = [{"role": r.role, "content": r.message} for r in recent_history_rows]
 
     # Save user query to chat history
     user_msg = ChatHistory(
         user_id=current_user.id,
-        document_id=doc.id,
+        document_id=doc_uuids[0],
+        session_key=session_key,
         message=request.query,
         role="user"
     )
     db.add(user_msg)
     await db.commit()
 
-    # Call the traceable pipeline with chronological conversation history
+    # Call the pipeline
     answer, citations, retrieved_contexts = await run_chat_pipeline(
-        document_id=request.document_id,
+        document_ids=target_doc_ids,
         query=request.query,
         user_id=str(current_user.id),
+        doc_metadata_map=doc_metadata_map,
         bypass_cache=request.bypass_cache,
         history_turns=history_turns
     )
@@ -405,13 +491,14 @@ async def chat_with_document(
     # Save AI response to chat history
     ai_msg = ChatHistory(
         user_id=current_user.id,
-        document_id=doc.id,
+        document_id=doc_uuids[0],
+        session_key=session_key,
         message=answer,
         role="ai"
     )
     db.add(ai_msg)
     await db.commit()
-    
+
     return ChatResponse(
         answer=answer,
         citations=citations,
@@ -427,48 +514,75 @@ class ChatHistoryMessage(BaseModel):
     created_at: str | None = None
 
 
+@router.get("/history", response_model=list[ChatHistoryMessage])
 @router.get("/history/{document_id}", response_model=list[ChatHistoryMessage])
 async def get_chat_history(
-    document_id: str,
+    document_id: str | None = None,
+    document_ids: str | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Retrieve stored chat history messages for a specific document.
-    - Security: Authenticates user, verifies document ownership.
-    - Preserves message ordering (chronological).
-    - Extracts inline citation metadata so citations remain interactive on reload.
+    Retrieve stored chat history messages for either a single document or a multi-document comparison session.
     """
     import re
 
-    try:
-        doc_uuid = uuid.UUID(document_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid document ID format")
+    if document_ids:
+        raw_ids = [d.strip() for d in document_ids.split(",") if d.strip()]
+        sorted_ids = sorted(raw_ids)
+        if len(sorted_ids) > 1:
+            session_key = f"multi:{'+'.join(sorted_ids)}"
+            result = await db.execute(
+                select(ChatHistory)
+                .where(
+                    ChatHistory.user_id == current_user.id,
+                    ChatHistory.session_key == session_key
+                )
+                .order_by(ChatHistory.created_at.asc())
+            )
+            rows = result.scalars().all()
+        else:
+            document_id = sorted_ids[0]
+            doc_uuid = uuid.UUID(document_id)
+            result = await db.execute(
+                select(ChatHistory)
+                .where(
+                    ChatHistory.user_id == current_user.id,
+                    (ChatHistory.session_key == str(doc_uuid)) | ((ChatHistory.document_id == doc_uuid) & (ChatHistory.session_key == None))
+                )
+                .order_by(ChatHistory.created_at.asc())
+            )
+            rows = result.scalars().all()
+    elif document_id:
+        try:
+            doc_uuid = uuid.UUID(document_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid document ID format")
 
-    doc = await db.get(Document, doc_uuid)
-    if not doc or doc.user_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Document not found")
-
-    result = await db.execute(
-        select(ChatHistory)
-        .where(ChatHistory.document_id == doc_uuid)
-        .order_by(ChatHistory.created_at.asc())
-    )
-    rows = result.scalars().all()
+        result = await db.execute(
+            select(ChatHistory)
+            .where(
+                ChatHistory.user_id == current_user.id,
+                (ChatHistory.session_key == str(doc_uuid)) | ((ChatHistory.document_id == doc_uuid) & (ChatHistory.session_key == None))
+            )
+            .order_by(ChatHistory.created_at.asc())
+        )
+        rows = result.scalars().all()
+    else:
+        raise HTTPException(status_code=400, detail="Must provide document_id or document_ids parameter")
 
     messages = []
     for r in rows:
         citations = []
         if r.role == "ai":
             raw_cits = re.findall(
-                r'\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
+                r'\[([^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3})\]|\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
                 r.message,
                 flags=re.IGNORECASE
             )
             seen = set()
-            for pg_match, ts_match in raw_cits:
-                val = pg_match or ts_match
+            for full_m, pg_match, ts_match in raw_cits:
+                val = full_m or pg_match or ts_match
                 if val and val not in seen:
                     seen.add(val)
                     citations.append(val)

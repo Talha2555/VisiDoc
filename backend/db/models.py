@@ -50,6 +50,7 @@ class ChatHistory(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
+    session_key = Column(String, index=True, nullable=True) # e.g. 'multi:doc1_id+doc2_id' for comparison sessions
     message = Column(Text, nullable=False)
     role = Column(String, nullable=False) # 'user' or 'ai'
     created_at = Column(DateTime, default=datetime.utcnow)
