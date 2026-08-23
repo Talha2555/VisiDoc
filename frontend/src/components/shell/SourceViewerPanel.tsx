@@ -18,7 +18,7 @@ import {
   AlertCircle,
   Eye,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, DocumentItem } from "@/lib/api";
 
 export interface ActiveCitation {
   label: string;
@@ -39,6 +39,7 @@ interface SourceViewerPanelProps {
   documentFilename?: string;
   documentId?: string;
   docModality?: string;
+  comparisonDocuments?: DocumentItem[];
 }
 
 export function SourceViewerPanel({
@@ -48,10 +49,12 @@ export function SourceViewerPanel({
   documentFilename,
   documentId,
   docModality,
+  comparisonDocuments = [],
 }: SourceViewerPanelProps) {
   const [isExpandedModal, setIsExpandedModal] = useState(false);
   const [copiedContext, setCopiedContext] = useState(false);
   const [activeTab, setActiveTab] = useState<"page" | "excerpt">("page");
+  const [manualDocId, setManualDocId] = useState<string | null>(null);
   
   // PDF Page image state
   const [pageImageUrl, setPageImageUrl] = useState<string | null>(null);
@@ -59,9 +62,19 @@ export function SourceViewerPanel({
   const [pageError, setPageError] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(1.0);
 
-  const effectiveDocId = activeCitation?.documentId || documentId;
-  const effectiveDocFilename = activeCitation?.documentFilename || documentFilename;
-  const effectiveModality = activeCitation?.docModality || docModality;
+  const isComparison = comparisonDocuments.length > 1;
+
+  // Auto-switch to citation's document when activeCitation updates
+  useEffect(() => {
+    if (activeCitation?.documentId) {
+      setManualDocId(activeCitation.documentId);
+    }
+  }, [activeCitation?.documentId, activeCitation?.messageId]);
+
+  const effectiveDocId = manualDocId || activeCitation?.documentId || documentId;
+  const currentDocObj = comparisonDocuments.find((d) => d.id === effectiveDocId);
+  const effectiveDocFilename = currentDocObj?.filename || activeCitation?.documentFilename || documentFilename;
+  const effectiveModality = currentDocObj?.modality || activeCitation?.docModality || docModality;
 
   // Extract page number from citation
   const pageNum = React.useMemo(() => {
@@ -141,12 +154,13 @@ export function SourceViewerPanel({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 flex flex-col lg:flex-row gap-6">
-              {/* Left/Main Column: High-Res Rendered Page if PDF */}
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto flex flex-col lg:flex-row gap-6">
+              {/* Left Column: High-DPI PDF Page Image with Multi-Tier Highlights */}
               {isPdfCitation && pageImageUrl && (
-                <div className="lg:w-1/2 flex flex-col bg-cotton rounded border border-fog p-2 overflow-auto max-h-[70vh] items-center justify-start">
-                  <div className="w-full flex justify-between items-center px-2 py-1 mb-2 border-b border-fog/60 text-xs font-mono text-ink-muted">
-                    <span>PAGE {pageNum} PREVIEW</span>
+                <div className="flex-1 flex flex-col items-center gap-2">
+                  <div className="w-full flex justify-between items-center text-xs font-mono text-ink-muted mb-1">
+                    <span>Page {pageNum} (Grounded Highlight)</span>
                     <span className="text-[10px] bg-white px-1.5 py-0.5 rounded border border-fog">PyMuPDF 150 DPI</span>
                   </div>
                   <img
@@ -163,7 +177,7 @@ export function SourceViewerPanel({
                   <span className="font-semibold block text-citation-gold mb-1">
                     SOURCE METADATA
                   </span>
-                  <p className="truncate font-semibold">Document: {effectiveDocFilename || documentFilename || "Active Document"}</p>
+                  <p className="truncate font-semibold">Document: {effectiveDocFilename || "Active Document"}</p>
                   {activeCitation.pageNumber && <p>Page: {activeCitation.pageNumber}</p>}
                   {activeCitation.timestamp && <p>Timestamp: {activeCitation.timestamp}</p>}
                 </div>
@@ -201,7 +215,7 @@ export function SourceViewerPanel({
       {/* Right Aside Panel Container */}
       <aside className="fixed lg:relative inset-y-0 right-0 z-30 w-full sm:w-[380px] lg:w-[420px] border-l border-fog bg-white flex flex-col h-full shrink-0 shadow-xl lg:shadow-none transition-all duration-200">
         {/* Source Panel Header */}
-        <div className="p-3.5 px-4 border-b border-fog flex justify-between items-center bg-cotton">
+        <div className="p-3.5 px-4 border-b border-fog flex justify-between items-center bg-cotton shrink-0">
           <div className="flex items-center gap-2 overflow-hidden">
             <Layers className="w-4 h-4 text-citation-gold shrink-0" />
             <span className="font-mono text-xs uppercase tracking-widest text-ink font-semibold truncate">
@@ -228,9 +242,39 @@ export function SourceViewerPanel({
           </div>
         </div>
 
+        {/* Multi-Document Tab Bar (when in comparison mode) */}
+        {isComparison && (
+          <div className="flex border-b border-fog bg-cotton shrink-0 overflow-x-auto">
+            {comparisonDocuments.map((doc, idx) => {
+              const isSelectedTab = effectiveDocId === doc.id;
+              const tabColorStyle = isSelectedTab
+                ? idx === 0
+                  ? "border-b-2 border-lens-teal text-lens-teal bg-lens-teal-light/60 font-semibold"
+                  : idx === 1
+                  ? "border-b-2 border-citation-gold text-citation-gold bg-citation-gold-light/80 font-semibold"
+                  : idx === 2
+                  ? "border-b-2 border-purple-500 text-purple-700 bg-purple-50 font-semibold"
+                  : "border-b-2 border-amber-500 text-amber-800 bg-amber-50 font-semibold"
+                : "border-b-2 border-transparent text-ink-muted hover:bg-cotton-subtle hover:text-ink font-medium";
+
+              return (
+                <button
+                  key={doc.id}
+                  onClick={() => setManualDocId(doc.id)}
+                  className={`flex-1 min-w-[120px] py-2 px-2.5 text-center text-xs font-sans transition-colors flex items-center justify-center gap-1.5 cursor-pointer truncate ${tabColorStyle}`}
+                  title={doc.filename}
+                >
+                  <span className="font-mono text-[10px] uppercase font-bold">Doc {String.fromCharCode(65 + idx)}:</span>
+                  <span className="truncate max-w-[100px]">{doc.filename}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Tab switcher if PDF */}
         {isPdfCitation && pageNum !== null && (
-          <div className="flex border-b border-fog bg-cotton/50 px-4 pt-2 gap-2 text-xs font-mono">
+          <div className="flex border-b border-fog bg-cotton/50 px-4 pt-2 gap-2 text-xs font-mono shrink-0">
             <button
               onClick={() => setActiveTab("page")}
               className={`pb-2 px-2 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${

@@ -468,17 +468,45 @@ export function ChatWorkspace({
                             activeCitation?.messageId === msg.id &&
                             (activeCitation?.label === cit || activeCitation?.pageNumber === cit || activeCitation?.timestamp === cit);
                           const isTimestamp = cit.includes(":");
+
+                          // Determine document index in comparison mode
+                          let docIdx = 0;
+                          if (isComparison) {
+                            const foundIdx = comparisonDocuments.findIndex((d) =>
+                              cit.toLowerCase().includes(d.filename.toLowerCase())
+                            );
+                            if (foundIdx !== -1) docIdx = foundIdx;
+                          }
+
+                          // Locked token color schemes per document
+                          let chipColorStyle = "";
+                          if (isActive) {
+                            chipColorStyle =
+                              docIdx === 0
+                                ? "border-lens-teal bg-lens-teal text-white shadow-xs ring-2 ring-lens-teal/50 ring-offset-1"
+                                : docIdx === 1
+                                ? "border-citation-gold bg-citation-gold text-white shadow-xs ring-2 ring-citation-gold/50 ring-offset-1"
+                                : docIdx === 2
+                                ? "border-purple-600 bg-purple-600 text-white shadow-xs ring-2 ring-purple-400 ring-offset-1"
+                                : "border-amber-600 bg-amber-600 text-white shadow-xs ring-2 ring-amber-400 ring-offset-1";
+                          } else {
+                            chipColorStyle =
+                              docIdx === 0
+                                ? "border-lens-teal/40 bg-lens-teal-light text-lens-teal hover:bg-lens-teal hover:text-white"
+                                : docIdx === 1
+                                ? "border-citation-gold/50 bg-citation-gold-light text-citation-gold hover:bg-citation-gold hover:text-white"
+                                : docIdx === 2
+                                ? "border-purple-300 bg-purple-50 text-purple-700 hover:bg-purple-600 hover:text-white"
+                                : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-600 hover:text-white";
+                          }
+
                           return (
                             <button
                               key={idx}
                               onClick={() =>
                                 handleCitationClick(cit, msg.id, msg.retrieved_contexts)
                               }
-                              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-sm border transition-all active:scale-95 cursor-pointer shadow-2xs ${
-                                isActive
-                                  ? "border-citation-gold bg-citation-gold text-white shadow-xs ring-2 ring-lens-teal ring-offset-1"
-                                  : "border-citation-gold/60 bg-citation-gold-light text-citation-gold hover:bg-citation-gold hover:text-white"
-                              }`}
+                              className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-sm border transition-all active:scale-95 cursor-pointer shadow-2xs ${chipColorStyle}`}
                               title={`Inspect source for ${cit}`}
                             >
                               {isTimestamp ? (
@@ -486,7 +514,7 @@ export function ChatWorkspace({
                               ) : (
                                 <BookOpen className="w-3 h-3 shrink-0" />
                               )}
-                              <span className="font-mono text-xs font-semibold tracking-wide truncate max-w-[220px]">
+                              <span className="font-mono text-xs font-semibold tracking-wide truncate max-w-[240px]">
                                 [{cit}]
                               </span>
                             </button>

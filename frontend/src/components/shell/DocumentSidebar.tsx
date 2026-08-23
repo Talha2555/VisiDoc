@@ -328,6 +328,19 @@ export function DocumentSidebar({
           </div>
         </div>
 
+        {/* Comparison Mode Sub-Banner */}
+        {(selectedDocIds.length >= 2 || isComparisonMode) && (
+          <div className="px-3.5 py-1.5 bg-cotton-subtle border-b border-fog flex items-center justify-between shrink-0">
+            <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-lens-teal flex items-center gap-1.5">
+              <Sparkles className="w-3 h-3 text-citation-gold" />
+              Compare Mode Active
+            </span>
+            <span className="font-mono text-[10px] text-ink-muted">
+              {selectedDocIds.length} / 4 Selected
+            </span>
+          </div>
+        )}
+
         {/* Search Filter */}
         {documents.length > 3 && (
           <div className="px-3 py-2 border-b border-fog bg-white">
@@ -367,8 +380,24 @@ export function DocumentSidebar({
             filteredDocs.map((doc) => {
               const isActive = activeDocId === doc.id;
               const isRetrying = retryingDocId === doc.id;
-              const isSelected = selectedDocIds.includes(doc.id);
+              const selectedIdx = selectedDocIds.indexOf(doc.id);
+              const isSelected = selectedIdx !== -1;
               const isReady = doc.status === "ready";
+
+              // Color-coded tints for comparison documents
+              const selectionStyle = isSelected
+                ? selectedIdx === 0
+                  ? "bg-lens-teal-light/70 border-l-2 border-lens-teal text-ink font-medium"
+                  : selectedIdx === 1
+                  ? "bg-citation-gold-light/80 border-l-2 border-citation-gold text-ink font-medium"
+                  : selectedIdx === 2
+                  ? "bg-purple-50/80 border-l-2 border-purple-500 text-ink font-medium"
+                  : "bg-amber-50/80 border-l-2 border-amber-500 text-ink font-medium"
+                : isActive
+                ? "bg-cotton border-l-2 border-lens-teal text-ink font-medium"
+                : "hover:bg-cotton-subtle text-ink-muted hover:text-ink border-l-2 border-transparent";
+
+              const docBadgeLetters = ["Doc A", "Doc B", "Doc C", "Doc D"];
 
               return (
                 <div
@@ -378,13 +407,7 @@ export function DocumentSidebar({
                     onSelectDoc(doc);
                     onCloseMobile();
                   }}
-                  className={`group relative flex items-center justify-between p-2.5 rounded text-xs transition-all cursor-pointer ${
-                    isSelected
-                      ? "bg-lens-teal-light/70 border-l-2 border-lens-teal text-ink font-medium"
-                      : isActive
-                      ? "bg-cotton border-l-2 border-lens-teal text-ink font-medium"
-                      : "hover:bg-cotton-subtle text-ink-muted hover:text-ink border-l-2 border-transparent"
-                  }`}
+                  className={`group relative flex items-center justify-between p-2.5 rounded text-xs transition-all cursor-pointer ${selectionStyle}`}
                 >
                   {/* Selection Checkbox for Comparison */}
                   {isReady && onToggleSelectDoc && (
@@ -393,15 +416,32 @@ export function DocumentSidebar({
                         e.stopPropagation();
                         onToggleSelectDoc(doc.id);
                       }}
-                      className="mr-2 shrink-0 cursor-pointer flex items-center justify-center p-0.5"
+                      className="mr-2 shrink-0 cursor-pointer flex items-center gap-1 p-0.5"
                       title={isSelected ? "Deselect from comparison" : "Select for comparison (Max 4)"}
                     >
                       <input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => {}}
-                        className="w-3.5 h-3.5 rounded border-fog text-lens-teal focus:ring-lens-teal cursor-pointer accent-lens-teal"
+                        className={`w-3.5 h-3.5 rounded border-fog cursor-pointer ${
+                          selectedIdx === 1 ? "accent-citation-gold text-citation-gold" : "accent-lens-teal text-lens-teal"
+                        }`}
                       />
+                      {isSelected && (
+                        <span
+                          className={`font-mono text-[9px] font-bold px-1 py-0.2 rounded border uppercase tracking-wider ${
+                            selectedIdx === 0
+                              ? "bg-lens-teal/10 text-lens-teal border-lens-teal/30"
+                              : selectedIdx === 1
+                              ? "bg-citation-gold/15 text-citation-gold border-citation-gold/40"
+                              : selectedIdx === 2
+                              ? "bg-purple-100 text-purple-700 border-purple-300"
+                              : "bg-amber-100 text-amber-800 border-amber-300"
+                          }`}
+                        >
+                          {docBadgeLetters[selectedIdx] || `Doc ${selectedIdx + 1}`}
+                        </span>
+                      )}
                     </div>
                   )}
 

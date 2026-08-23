@@ -70,28 +70,43 @@ export function AppHeader({
         {isComparison ? (
           <>
             <div className="h-4 w-px bg-fog mx-1 shrink-0" />
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-citation-gold-light border border-citation-gold/40 text-citation-gold font-mono text-xs font-semibold shrink-0">
-                <Sparkles className="w-3 h-3" />
-                Comparison ({comparisonDocs.length})
-              </span>
-              <div className="hidden sm:flex items-center gap-1 min-w-0 overflow-hidden text-xs font-sans text-ink">
-                {comparisonDocs.map((d, i) => (
-                  <React.Fragment key={d.id}>
-                    {i > 0 && <span className="text-ink-faint font-mono text-[10px]">vs</span>}
-                    <span className="truncate max-w-[120px] md:max-w-[160px] font-medium bg-cotton px-1.5 py-0.5 rounded border border-fog/60" title={d.filename}>
-                      {d.filename}
-                    </span>
-                  </React.Fragment>
-                ))}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex flex-col min-w-0">
+                <span className="font-mono text-[9px] uppercase tracking-widest text-ink-faint font-semibold">
+                  Comparison View ({comparisonDocs.length} Documents)
+                </span>
+                <div className="flex items-center gap-1.5 min-w-0 overflow-hidden text-xs font-sans text-ink">
+                  <span className="text-ink-muted font-medium">Comparing:</span>
+                  {comparisonDocs.map((d, i) => (
+                    <React.Fragment key={d.id}>
+                      {i > 0 && <span className="text-ink-faint font-mono text-[10px]">vs</span>}
+                      <span
+                        className={`truncate max-w-[130px] md:max-w-[170px] font-semibold px-1.5 py-0.5 rounded border text-xs ${
+                          i === 0
+                            ? "bg-lens-teal-light text-lens-teal border-lens-teal/30"
+                            : i === 1
+                            ? "bg-citation-gold-light text-citation-gold border-citation-gold/40"
+                            : i === 2
+                            ? "bg-purple-50 text-purple-700 border-purple-200"
+                            : "bg-amber-50 text-amber-800 border-amber-200"
+                        }`}
+                        title={d.filename}
+                      >
+                        {d.filename}
+                      </span>
+                    </React.Fragment>
+                  ))}
+                </div>
               </div>
+
               {onExitComparison && (
                 <button
                   onClick={onExitComparison}
-                  className="p-1 text-ink-muted hover:text-ink hover:bg-cotton rounded transition-colors ml-1 cursor-pointer"
+                  className="flex items-center gap-1 px-2 py-1 border border-fog hover:border-ink-muted/50 rounded bg-white hover:bg-cotton text-xs font-sans text-ink transition-all cursor-pointer shrink-0 ml-1 shadow-2xs"
                   title="Exit Comparison Mode"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline text-[11px] font-medium">Exit Comparison</span>
+                  <X className="w-3.5 h-3.5 text-ink-muted" />
                 </button>
               )}
             </div>

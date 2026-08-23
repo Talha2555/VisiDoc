@@ -379,6 +379,7 @@ export default function UnifiedShellPage() {
             documentFilename={activeDoc?.filename || comparisonDocs[0]?.filename}
             documentId={activeDoc?.id || comparisonDocs[0]?.id}
             docModality={activeDoc?.modality || comparisonDocs[0]?.modality}
+            comparisonDocuments={comparisonDocs}
           />
         )}
       </div>
