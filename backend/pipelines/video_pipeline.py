@@ -11,11 +11,9 @@ from backend.pipelines.audio_pipeline import process_audio, format_timestamp
 from backend.pipelines.image_classifier import classify_image
 from backend.pipelines.ocr_branch import process_image_with_ocr
 from backend.pipelines.vision_branch import process_image_with_vision
+from backend.core.storage import get_storage
 
 logger = logging.getLogger(__name__)
-
-DOCSTORE_DIR = "data/docstore"
-os.makedirs(DOCSTORE_DIR, exist_ok=True)
 
 def process_video(file_path: str, document_id: str) -> Tuple[List[LangchainDocument], List[str]]:
     """Process video file: extract audio for transcription, and frames for vision processing.
@@ -107,9 +105,7 @@ def process_video(file_path: str, document_id: str) -> Tuple[List[LangchainDocum
                         if summary:
                             processed_vision_frames += 1
                             image_id = str(uuid.uuid4())
-                            image_path = os.path.join(DOCSTORE_DIR, f"{image_id}.png")
-                            with open(image_path, "wb") as f:
-                                f.write(image_bytes)
+                            get_storage().save_docstore_image(image_id, "png", image_bytes)
                                 
                             chunks.append(LangchainDocument(
                                 page_content=summary,

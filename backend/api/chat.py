@@ -13,6 +13,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.outputs import Generation
 from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
+from backend.core.storage import get_storage
 from backend.db.vector_store import get_vector_store, get_embeddings
 import uuid
 import os
@@ -250,10 +251,10 @@ async def run_chat_pipeline(
             image_id = doc_chunk.metadata.get("image_id")
             ext = doc_chunk.metadata.get("ext", "png")
             if image_id:
-                image_path = os.path.join("data/docstore", f"{image_id}.{ext}")
-                if os.path.exists(image_path):
-                    with open(image_path, "rb") as f:
-                        b64_image = base64.b64encode(f.read()).decode("utf-8")
+                storage = get_storage()
+                img_bytes = storage.get_docstore_image_bytes(image_id, ext)
+                if img_bytes:
+                    b64_image = base64.b64encode(img_bytes).decode("utf-8")
                     mime = f"image/{ext}" if ext != "jpg" else "image/jpeg"
                     images_content.append(
                         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64_image}"}}

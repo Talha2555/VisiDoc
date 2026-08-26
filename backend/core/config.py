@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str
     DISCORD_SIGNUP_WEBHOOK_URL: str = ""
     
+    # Pluggable Storage Configuration (local or r2)
+    STORAGE_BACKEND: str = "local"
+    R2_ACCOUNT_ID: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_BUCKET_NAME: str = ""
+    R2_ENDPOINT_URL: str = ""
+    
     class Config:
         env_file = ".env"
 
