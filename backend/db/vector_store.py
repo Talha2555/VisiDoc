@@ -31,13 +31,39 @@ def get_embeddings() -> GoogleGenerativeAIEmbeddings:
         google_api_key=settings.GEMINI_API_KEY
     )
 
+# Payload fields that require explicit indexes for filtering (critical for Qdrant Cloud)
+REQUIRED_PAYLOAD_INDEXES = {
+    "metadata.document_id": "keyword",
+    "metadata.type": "keyword",
+    "metadata.source_doc_id": "keyword",
+    "metadata.image_id": "keyword",
+    "metadata.page_number": "integer",
+}
+
 def ensure_collection_exists(client: QdrantClient):
-    """Ensure the Qdrant collection exists before writing or querying."""
+    """Ensure the Qdrant collection and required payload indexes exist before writing or querying."""
     if not client.collection_exists(COLLECTION_NAME):
         client.create_collection(
             collection_name=COLLECTION_NAME,
             vectors_config=VectorParams(size=3072, distance=Distance.COSINE)  # Gemini embedding-2-preview size is 3072
         )
+        logger.info(f"Created Qdrant collection '{COLLECTION_NAME}'.")
+
+    # Ensure payload indexes exist for filtered fields (required by Qdrant Cloud)
+    try:
+        collection_info = client.get_collection(COLLECTION_NAME)
+        existing_indexes = getattr(collection_info, "payload_schema", {}) or {}
+        for field_name, field_schema in REQUIRED_PAYLOAD_INDEXES.items():
+            if field_name not in existing_indexes:
+                logger.info(f"Creating payload index for '{field_name}' ({field_schema}) on collection '{COLLECTION_NAME}'...")
+                client.create_payload_index(
+                    collection_name=COLLECTION_NAME,
+                    field_name=field_name,
+                    field_schema=field_schema,
+                )
+                logger.info(f"Payload index '{field_name}' created successfully.")
+    except Exception as e:
+        logger.warning(f"Error while checking/creating payload indexes on '{COLLECTION_NAME}': {e}")
 
 def is_rate_limit_or_quota_error(exception: BaseException) -> bool:
     """Detects 429, RESOURCE_EXHAUSTED, or quota exceeded errors from Gemini API."""

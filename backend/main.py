@@ -17,6 +17,15 @@ from backend.db.models import Base
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Ensure Qdrant collection and required payload indexes exist on startup
+    try:
+        from backend.db.vector_store import get_qdrant_client, ensure_collection_exists
+        client = get_qdrant_client()
+        ensure_collection_exists(client)
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"Qdrant startup collection/index verification warning: {e}")
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         # Explicitly align existing PostgreSQL foreign key constraints to ON DELETE CASCADE
