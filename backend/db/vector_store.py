@@ -38,6 +38,7 @@ REQUIRED_PAYLOAD_INDEXES = {
     "metadata.source_doc_id": "keyword",
     "metadata.image_id": "keyword",
     "metadata.page_number": "integer",
+    "metadata.timestamp": "float",
 }
 
 def ensure_collection_exists(client: QdrantClient):
@@ -55,15 +56,22 @@ def ensure_collection_exists(client: QdrantClient):
         existing_indexes = getattr(collection_info, "payload_schema", {}) or {}
         for field_name, field_schema in REQUIRED_PAYLOAD_INDEXES.items():
             if field_name not in existing_indexes:
-                logger.info(f"Creating payload index for '{field_name}' ({field_schema}) on collection '{COLLECTION_NAME}'...")
-                client.create_payload_index(
-                    collection_name=COLLECTION_NAME,
-                    field_name=field_name,
-                    field_schema=field_schema,
-                )
-                logger.info(f"Payload index '{field_name}' created successfully.")
+                try:
+                    logger.info(f"Creating payload index for '{field_name}' ({field_schema}) on collection '{COLLECTION_NAME}'...")
+                    client.create_payload_index(
+                        collection_name=COLLECTION_NAME,
+                        field_name=field_name,
+                        field_schema=field_schema,
+                    )
+                    logger.info(f"Payload index '{field_name}' created successfully.")
+                except Exception as idx_err:
+                    err_str = str(idx_err).lower()
+                    if "already exists" in err_str or "already indexed" in err_str or "conflict" in err_str:
+                        logger.debug(f"Payload index for '{field_name}' already exists: {idx_err}")
+                    else:
+                        logger.warning(f"Failed to create payload index for '{field_name}': {idx_err}")
     except Exception as e:
-        logger.warning(f"Error while checking/creating payload indexes on '{COLLECTION_NAME}': {e}")
+        logger.warning(f"Error while inspecting collection '{COLLECTION_NAME}' for payload indexes: {e}")
 
 def is_rate_limit_or_quota_error(exception: BaseException) -> bool:
     """Detects 429, RESOURCE_EXHAUSTED, or quota exceeded errors from Gemini API."""

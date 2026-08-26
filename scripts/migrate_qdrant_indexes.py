@@ -39,14 +39,21 @@ def migrate():
         created_count = 0
         for field_name, field_schema in REQUIRED_PAYLOAD_INDEXES.items():
             if field_name not in existing_indexes:
-                logger.info(f"Creating payload index for '{field_name}' (type: {field_schema})...")
-                client.create_payload_index(
-                    collection_name=COLLECTION_NAME,
-                    field_name=field_name,
-                    field_schema=field_schema,
-                )
-                logger.info(f"✓ Payload index created for '{field_name}'.")
-                created_count += 1
+                try:
+                    logger.info(f"Creating payload index for '{field_name}' (type: {field_schema})...")
+                    client.create_payload_index(
+                        collection_name=COLLECTION_NAME,
+                        field_name=field_name,
+                        field_schema=field_schema,
+                    )
+                    logger.info(f"✓ Payload index created for '{field_name}'.")
+                    created_count += 1
+                except Exception as idx_err:
+                    err_str = str(idx_err).lower()
+                    if "already exists" in err_str or "already indexed" in err_str or "conflict" in err_str:
+                        logger.info(f"✓ Payload index for '{field_name}' already exists.")
+                    else:
+                        logger.warning(f"Failed to create payload index for '{field_name}': {idx_err}")
             else:
                 logger.info(f"✓ Payload index for '{field_name}' already present.")
 
