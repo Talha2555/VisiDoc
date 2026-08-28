@@ -264,33 +264,35 @@ async def run_chat_pipeline(
         if "formatted_timestamp" in doc_chunk.metadata:
             raw_ts = str(doc_chunk.metadata["formatted_timestamp"])
             cit_key = f"{doc_fname}, {raw_ts}" if is_multi_doc else raw_ts
-            tag = f"[Source: {doc_fname} | Timestamp {raw_ts}]"
+            tag = f"[Source: {doc_fname} | ID: {doc_sid} | Timestamp {raw_ts}]" if is_multi_doc else f"[Source: {doc_fname} | Timestamp {raw_ts}]"
             valid_doc_citations.add(raw_ts)
             valid_doc_citations.add(cit_key)
         elif "page_number" in doc_chunk.metadata:
             raw_pg = str(doc_chunk.metadata["page_number"])
             cit_key = f"{doc_fname}, Pg. {raw_pg}" if is_multi_doc else raw_pg
-            tag = f"[Source: {doc_fname} | Page {raw_pg}]"
+            tag = f"[Source: {doc_fname} | ID: {doc_sid} | Page {raw_pg}]" if is_multi_doc else f"[Source: {doc_fname} | Page {raw_pg}]"
             valid_doc_citations.add(raw_pg)
             valid_doc_citations.add(cit_key)
             valid_doc_citations.add(f"Pg. {raw_pg}")
             valid_doc_citations.add(f"Page {raw_pg}")
         else:
-            tag = f"[Source: {doc_fname}]"
+            tag = f"[Source: {doc_fname} | ID: {doc_sid}]" if is_multi_doc else f"[Source: {doc_fname}]"
+
+        tagged_chunk_text = f"{tag}\n{doc_chunk.page_content}"
 
         if cit_key:
             if cit_key not in chunk_citation_map:
                 chunk_citation_map[cit_key] = []
-            chunk_citation_map[cit_key].append(doc_chunk.page_content)
+            chunk_citation_map[cit_key].append(tagged_chunk_text)
             # Also store under raw page/timestamp
             raw_val = doc_chunk.metadata.get("page_number") or doc_chunk.metadata.get("formatted_timestamp")
             if raw_val:
                 raw_str = str(raw_val)
                 if raw_str not in chunk_citation_map:
                     chunk_citation_map[raw_str] = []
-                chunk_citation_map[raw_str].append(doc_chunk.page_content)
+                chunk_citation_map[raw_str].append(tagged_chunk_text)
 
-        context_texts.append(f"{tag}\n{doc_chunk.page_content}")
+        context_texts.append(tagged_chunk_text)
 
         if doc_chunk.metadata.get("type") in ["image", "video_frame"]:
             image_id = doc_chunk.metadata.get("image_id")

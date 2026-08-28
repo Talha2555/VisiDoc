@@ -199,19 +199,126 @@ export function ChatWorkspace({
     let targetDocFilename = primaryDoc?.filename;
     let targetModality = primaryDoc?.modality;
 
+    const pageMatch = citation.match(/(?:pg\.?|page|pages)\s*(\d+)|\,\s*(?:pg\.?|page)?\s*(\d+)|\[\s*(\d+)\s*\]/i);
+    const tsMatch = citation.match(/\b(\d{1,2}:\d{2})\b/);
+    const citPageNum = pageMatch ? (pageMatch[1] || pageMatch[2] || pageMatch[3]) : null;
+    const citTs = tsMatch ? tsMatch[1] : null;
+
+    const rawCitTitle = citation.split(",")[0].replace(/[\[\]]/g, "").trim();
+    const normCitTitle = rawCitTitle.replace(/[_-]/g, " ").toLowerCase();
+
     if (isComparison) {
-      for (const compDoc of comparisonDocuments) {
-        if (citation.toLowerCase().includes(compDoc.filename.toLowerCase())) {
-          targetDocId = compDoc.id;
-          targetDocFilename = compDoc.filename;
-          targetModality = compDoc.modality;
-          break;
+      let matched = false;
+
+      // -------------------------------------------------------------
+      // PRIMARY METHOD: Structured Context-Assisted Header Resolution
+      // Reads the canonical [Source: <filename> | ID: <doc_id> | ...] 
+      // embedded directly by the backend retrieval pipeline.
+      // -------------------------------------------------------------
+      if (contexts.length > 0) {
+        const candidateContexts: { hasPageMatch: boolean; hasNameMatch: boolean; ctx: string }[] = [];
+
+        for (const ctx of contexts) {
+          const pageMatches = !!citPageNum && (ctx.includes(`Page ${citPageNum}`) || ctx.includes(`Pg. ${citPageNum}`));
+          const tsMatches = !!citTs && ctx.includes(`Timestamp ${citTs}`);
+
+          let nameMatches = false;
+          const srcHeader = ctx.match(/\[Source:\s*([^|\]]+)/i);
+          if (srcHeader && srcHeader[1]) {
+            const rawHeaderName = srcHeader[1].trim().toLowerCase();
+            const headerStem = rawHeaderName.replace(/\.[^/.]+$/, "");
+            const headerNorm = headerStem.replace(/[_-]/g, " ");
+
+            if (headerNorm === normCitTitle || headerStem === rawCitTitle.toLowerCase()) {
+              nameMatches = true;
+            } else {
+              const boundaryRegex = new RegExp(`(^|[^a-z0-9])${headerNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`, "i");
+              if (boundaryRegex.test(normCitTitle)) {
+                nameMatches = true;
+              }
+            }
+          }
+
+          if ((pageMatches && nameMatches) || nameMatches || (pageMatches && !citTs)) {
+            candidateContexts.push({ hasPageMatch: pageMatches, hasNameMatch: nameMatches, ctx });
+          }
+        }
+
+        // Sort candidate contexts so contexts matching both name and page/timestamp are evaluated first
+        candidateContexts.sort((a, b) => {
+          if (a.hasPageMatch && a.hasNameMatch && (!b.hasPageMatch || !b.hasNameMatch)) return -1;
+          if (b.hasPageMatch && b.hasNameMatch && (!a.hasPageMatch || !a.hasNameMatch)) return 1;
+          if (a.hasNameMatch && !b.hasNameMatch) return -1;
+          if (b.hasNameMatch && !a.hasNameMatch) return 1;
+          return 0;
+        });
+
+        const searchPool = candidateContexts.length > 0 ? candidateContexts.map((c) => c.ctx) : contexts;
+
+        for (const ctx of searchPool) {
+          // Check for direct Document UUID in context header: [Source: ... | ID: <uuid> ...]
+          const idHeaderMatch = ctx.match(/\[Source:[^|\]]+\|\s*ID:\s*([a-f0-9-]+)/i);
+          if (idHeaderMatch && idHeaderMatch[1]) {
+            const exactDocById = comparisonDocuments.find((d) => d.id === idHeaderMatch[1]);
+            if (exactDocById) {
+              targetDocId = exactDocById.id;
+              targetDocFilename = exactDocById.filename;
+              targetModality = exactDocById.modality;
+              matched = true;
+              break;
+            }
+          }
+
+          // Check for exact canonical filename in context header: [Source: <filename> | ...]
+          const srcHeaderMatch = ctx.match(/\[Source:\s*([^|\]]+)/i);
+          if (srcHeaderMatch && srcHeaderMatch[1]) {
+            const rawSrcName = srcHeaderMatch[1].trim();
+            const exactDocByName = comparisonDocuments.find(
+              (d) => d.filename.toLowerCase() === rawSrcName.toLowerCase()
+            );
+            if (exactDocByName) {
+              targetDocId = exactDocByName.id;
+              targetDocFilename = exactDocByName.filename;
+              targetModality = exactDocByName.modality;
+              matched = true;
+              break;
+            }
+          }
+        }
+      }
+
+      // -------------------------------------------------------------
+      // FALLBACK METHOD: Longest-Stem-First Exact Word Boundary Match
+      // (Only triggered if structured context headers are unavailable)
+      // -------------------------------------------------------------
+      if (!matched) {
+        const cleanCit = citation.toLowerCase().trim();
+        // Sort comparison documents by filename stem length descending to prevent shorter stems (e.g. "Report") 
+        // from colliding with longer stems (e.g. "Report_Q2")
+        const sortedCompDocs = [...comparisonDocuments].sort((a, b) => {
+          const stemA = a.filename.replace(/\.[^/.]+$/, "").length;
+          const stemB = b.filename.replace(/\.[^/.]+$/, "").length;
+          return stemB - stemA;
+        });
+
+        for (const compDoc of sortedCompDocs) {
+          const stem = compDoc.filename.replace(/\.[^/.]+$/, "").toLowerCase();
+          const normStem = stem.replace(/[_-]/g, " ");
+          const normCit = cleanCit.replace(/[_-]/g, " ");
+
+          const regex = new RegExp(`(^|[^a-z0-9])${stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`, "i");
+          const normRegex = new RegExp(`(^|[^a-z0-9])${normStem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`, "i");
+
+          if (regex.test(cleanCit) || normRegex.test(normCit)) {
+            targetDocId = compDoc.id;
+            targetDocFilename = compDoc.filename;
+            targetModality = compDoc.modality;
+            matched = true;
+            break;
+          }
         }
       }
     }
-
-    const pageMatch = citation.match(/pg\.?\s*(\d+)|page\s*(\d+)|\b(\d+)\b/i);
-    const tsMatch = citation.match(/\b(\d{1,2}:\d{2})\b/);
 
     const isTimestamp = !!tsMatch;
     const cleanLabel = citation;
