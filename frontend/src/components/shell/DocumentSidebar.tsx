@@ -348,18 +348,29 @@ export function DocumentSidebar({
           </div>
         </div>
 
-        {/* Comparison Mode Sub-Banner */}
-        {(selectedDocIds.length >= 2 || isComparisonMode) && (
-          <div className="px-3.5 py-1.5 bg-cotton-subtle border-b border-fog flex items-center justify-between shrink-0">
-            <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-lens-teal flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3 text-citation-gold" />
-              Compare Mode Active
-            </span>
-            <span className="font-mono text-[10px] text-ink-muted">
-              {selectedDocIds.length} / 4 Selected
-            </span>
+        {/* Comparison Mode & Attribution Note */}
+        {(selectedDocIds.length >= 2 || isComparisonMode) ? (
+          <div className="px-3.5 py-2 bg-cotton-subtle border-b border-fog flex flex-col gap-0.5 shrink-0">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase tracking-wider font-semibold text-lens-teal flex items-center gap-1.5">
+                <Sparkles className="w-3 h-3 text-citation-gold" />
+                Compare Mode Active
+              </span>
+              <span className="font-mono text-[10px] text-ink-muted">
+                {selectedDocIds.length} / 4 Selected
+              </span>
+            </div>
+            <p className="font-sans text-[11px] text-ink-muted leading-tight">
+              Comparing multiple documents? Each answer is clearly attributed to its source.
+            </p>
           </div>
-        )}
+        ) : documents.length > 1 && onToggleSelectDoc ? (
+          <div className="px-3.5 py-1.5 border-b border-fog bg-white/40 shrink-0">
+            <p className="font-sans text-[11px] text-ink-muted leading-tight">
+              Comparing multiple documents? Each answer is clearly attributed to its source.
+            </p>
+          </div>
+        ) : null}
 
         {/* Search Filter */}
         {documents.length > 3 && (
