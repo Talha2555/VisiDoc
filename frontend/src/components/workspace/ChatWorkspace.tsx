@@ -6,11 +6,13 @@ import {
   User,
   ArrowUp,
   AlertCircle,
+  AlertTriangle,
   RotateCw,
   BookOpen,
   Clock,
   ShieldCheck,
   ChevronRight,
+  RefreshCw,
 } from "lucide-react";
 import { api, ChatMessage, DocumentItem, DocumentStatusResponse } from "@/lib/api";
 import { ActiveCitation } from "@/components/shell/SourceViewerPanel";
@@ -40,6 +42,7 @@ export function ChatWorkspace({
   const [multiDocDetails, setMultiDocDetails] = useState<DocumentStatusResponse[]>([]);
   const [loadingDetails, setLoadingDetails] = useState(true);
   const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [retryingDocId, setRetryingDocId] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState("");
@@ -87,10 +90,10 @@ export function ChatWorkspace({
               }
             }
 
-            const unready = statuses.filter((s) => s.status !== "ready");
+            const unready = statuses.filter((s) => s.status !== "ready" && s.status !== "partial");
             if (unready.length > 0) {
               setDetailsError(
-                `One or more selected documents are not ready (${unready.map((u) => u.filename).join(", ")}). Comparison requires all documents to be Ready.`
+                `One or more selected documents are still processing or failed (${unready.map((u) => u.filename).join(", ")}).`
               );
             }
           }
@@ -118,9 +121,9 @@ export function ChatWorkspace({
               }
             }
 
-            if (statusData.status !== "ready") {
+            if (statusData.status !== "ready" && statusData.status !== "partial") {
               setDetailsError(
-                `Document is currently ${statusData.status}. Chat is available once status reaches Ready.`
+                `Document is currently ${statusData.status}. Chat is available once status reaches Ready or Partial.`
               );
             }
           }
@@ -140,6 +143,26 @@ export function ChatWorkspace({
       isMounted = false;
     };
   }, [JSON.stringify(activeDocIds)]);
+
+  const handleRetryDocument = async (docId: string) => {
+    setRetryingDocId(docId);
+    try {
+      await api.retryDocumentProcessing(docId);
+      setTimeout(async () => {
+        if (isComparison) {
+          const updated = await Promise.all(comparisonDocuments.map((d) => api.getDocumentStatus(d.id)));
+          setMultiDocDetails(updated);
+        } else if (primaryDoc) {
+          const updated = await api.getDocumentStatus(primaryDoc.id);
+          setDocDetails(updated);
+        }
+        setRetryingDocId(null);
+      }, 1000);
+    } catch (err) {
+      console.error("Retry failed:", err);
+      setRetryingDocId(null);
+    }
+  };
 
   // Scroll to bottom on new messages
   useEffect(() => {
@@ -305,13 +328,68 @@ export function ChatWorkspace({
     <section className="flex-1 flex flex-col h-full bg-cotton max-w-container-max mx-auto w-full relative">
       {/* Warning Banner if Not Ready */}
       {detailsError && (
-        <div className="bg-amber-50 border-b border-amber-200 px-6 py-2.5 flex items-center justify-between text-xs text-amber-900 z-10">
+        <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 flex items-center justify-between text-xs text-amber-900 z-10 shadow-xs">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>{detailsError}</span>
           </div>
         </div>
       )}
+
+      {/* Partial Ingestion Notice Banner */}
+      {!detailsError &&
+        (isComparison
+          ? multiDocDetails.filter((d) => d.status === "partial")
+          : docDetails?.status === "partial"
+          ? [docDetails]
+          : []
+        ).length > 0 && (
+          <div className="bg-[#FAF4EB] border-b border-[#FDE68A] px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#92400E] z-10 shadow-2xs">
+            <div className="flex items-start sm:items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5 sm:mt-0" />
+              <div>
+                <span className="font-semibold text-[#B45309]">Partial Ingestion Notice: </span>
+                {(isComparison
+                  ? multiDocDetails.filter((d) => d.status === "partial")
+                  : docDetails?.status === "partial"
+                  ? [docDetails]
+                  : []
+                ).map((pd, idx) => (
+                  <span key={pd.document_id}>
+                    {idx > 0 && "; "}
+                    <span className="font-mono font-bold text-ink">{pd.filename}</span>
+                    {pd.error_details && pd.error_details.length > 0
+                      ? ` (${pd.error_details.join("; ")})`
+                      : " has unindexed modalities"}
+                  </span>
+                ))}
+                <span className="text-ink-muted ml-1">
+                  — Q&A will answer from available indexed modalities.
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+              {(isComparison
+                ? multiDocDetails.filter((d) => d.status === "partial")
+                : docDetails?.status === "partial"
+                ? [docDetails]
+                : []
+              ).map((pd) => (
+                <button
+                  key={pd.document_id}
+                  onClick={() => handleRetryDocument(pd.document_id)}
+                  disabled={retryingDocId === pd.document_id}
+                  title="Re-attempt ingestion for this document"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-white hover:bg-amber-50 text-[#B45309] border border-[#FDE68A] hover:border-amber-400 font-mono text-[11px] font-semibold transition-all cursor-pointer shadow-2xs active:scale-95 disabled:opacity-50"
+                >
+                  <RotateCw className={`w-3 h-3 ${retryingDocId === pd.document_id ? "animate-spin" : ""}`} />
+                  <span>{retryingDocId === pd.document_id ? "Retrying..." : "Retry Ingestion"}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
       {/* Scrollable Conversation Feed */}
       <div

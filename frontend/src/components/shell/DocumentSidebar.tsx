@@ -13,6 +13,7 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Loader2,
   RefreshCw,
   FolderOpen,
@@ -144,11 +145,11 @@ export function DocumentSidebar({
     return <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />;
   };
 
-  const getStatusIndicator = (status: string, docId: string) => {
+  const getStatusIndicator = (status: string, docId: string, errorDetails?: string[] | null) => {
     if (retryingDocId === docId || status === "processing" || status === "uploaded") {
       return (
         <span
-          title="Analyzing & Ingesting..."
+          title="Analyzing & Ingesting — processing is actively running in the background. If processing is taking a bit longer than usual, content indexing is finalizing."
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-cotton border border-fog text-lens-teal shrink-0"
         >
           <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
@@ -161,12 +162,25 @@ export function DocumentSidebar({
     if (status === "failed") {
       return (
         <span
-          title="Ingestion Failed"
+          title={errorDetails && errorDetails.length > 0 ? `Ingestion Failed:\n${errorDetails.join("\n")}` : "Ingestion Failed"}
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FEE2E2] text-status-failed border border-[#FECACA] shrink-0"
         >
           <AlertCircle className="w-2.5 h-2.5 shrink-0" />
           <span className="font-mono text-[9px] uppercase tracking-wider font-semibold">
             Failed
+          </span>
+        </span>
+      );
+    }
+    if (status === "partial") {
+      return (
+        <span
+          title={errorDetails && errorDetails.length > 0 ? `Partial Ingestion:\n${errorDetails.join("\n")}` : "Partial Ingestion (Warning)"}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] shrink-0"
+        >
+          <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-[#B45309]" />
+          <span className="font-mono text-[9px] uppercase tracking-wider font-semibold">
+            Partial
           </span>
         </span>
       );
@@ -217,14 +231,6 @@ export function DocumentSidebar({
         className="fixed inset-0 bg-black/30 z-30 lg:hidden backdrop-blur-2xs"
       />
 
-      {/* Backdrop to close dropdown when clicked outside */}
-      {isDropdownOpen && (
-        <div
-          onClick={() => setIsDropdownOpen(false)}
-          className="fixed inset-0 z-45"
-        />
-      )}
-
       {/* Sidebar Container */}
       <aside className="fixed lg:relative inset-y-0 left-0 z-40 w-72 md:w-80 bg-white border-r border-fog flex flex-col h-full shrink-0 shadow-lg lg:shadow-none transition-all duration-200">
         {/* Sidebar Header & New Document Dropdown Button */}
@@ -267,63 +273,77 @@ export function DocumentSidebar({
 
             {/* Dropdown Menu */}
             {isDropdownOpen && (
-              <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-fog rounded-md shadow-xl z-50 p-1.5 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100">
-                <button
-                  onClick={() => {
-                    fileInputRefPdf.current?.click();
-                    setIsDropdownOpen(false);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                  <div className="flex-1">
-                    <span className="font-medium block">PDF Document</span>
-                    <span className="font-mono text-[10px] text-ink-muted">.pdf (Max 50MB)</span>
-                  </div>
-                </button>
+              <>
+                <div
+                  onClick={() => setIsDropdownOpen(false)}
+                  className="fixed inset-0 z-10 cursor-default"
+                />
+                <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-fog rounded-md shadow-xl z-20 p-1.5 flex flex-col gap-0.5 animate-in fade-in zoom-in-95 duration-100">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRefPdf.current?.click();
+                      setIsDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                    <div className="flex-1">
+                      <span className="font-medium block">PDF Document</span>
+                      <span className="font-mono text-[10px] text-ink-muted">.pdf (Max 50MB)</span>
+                    </div>
+                  </button>
 
-                <button
-                  onClick={() => {
-                    fileInputRefAudio.current?.click();
-                    setIsDropdownOpen(false);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
-                >
-                  <Volume2 className="w-4 h-4 text-purple-600 shrink-0" />
-                  <div className="flex-1">
-                    <span className="font-medium block">Audio Recording</span>
-                    <span className="font-mono text-[10px] text-ink-muted">.mp3, .wav (Max 100MB)</span>
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRefAudio.current?.click();
+                      setIsDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
+                  >
+                    <Volume2 className="w-4 h-4 text-purple-600 shrink-0" />
+                    <div className="flex-1">
+                      <span className="font-medium block">Audio Recording</span>
+                      <span className="font-mono text-[10px] text-ink-muted">.mp3, .wav (Max 100MB)</span>
+                    </div>
+                  </button>
 
-                <button
-                  onClick={() => {
-                    fileInputRefVideo.current?.click();
-                    setIsDropdownOpen(false);
-                  }}
-                  className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
-                >
-                  <Video className="w-4 h-4 text-amber-600 shrink-0" />
-                  <div className="flex-1">
-                    <span className="font-medium block">Video Presentation</span>
-                    <span className="font-mono text-[10px] text-ink-muted">.mp4 (Max 200MB)</span>
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRefVideo.current?.click();
+                      setIsDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 text-left hover:bg-cotton rounded text-xs text-ink transition-colors cursor-pointer"
+                  >
+                    <Video className="w-4 h-4 text-amber-600 shrink-0" />
+                    <div className="flex-1">
+                      <span className="font-medium block">Video Presentation</span>
+                      <span className="font-mono text-[10px] text-ink-muted">.mp4 (Max 200MB)</span>
+                    </div>
+                  </button>
 
-                <div className="h-px bg-fog my-1" />
+                  <div className="h-px bg-fog my-1" />
 
-                <button
-                  onClick={() => {
-                    onNewDocClick();
-                    onCloseMobile();
-                    setIsDropdownOpen(false);
-                  }}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left hover:bg-cotton rounded text-[11px] text-ink-muted hover:text-lens-teal transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-citation-gold shrink-0" />
-                  <span>Open Studio Overview</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onNewDocClick();
+                      onCloseMobile();
+                      setIsDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left hover:bg-cotton rounded text-[11px] text-ink-muted hover:text-lens-teal transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-citation-gold shrink-0" />
+                    <span>Open Studio Overview</span>
+                  </button>
+                </div>
+              </>
             )}
           </div>
         </div>
@@ -382,7 +402,7 @@ export function DocumentSidebar({
               const isRetrying = retryingDocId === doc.id;
               const selectedIdx = selectedDocIds.indexOf(doc.id);
               const isSelected = selectedIdx !== -1;
-              const isReady = doc.status === "ready";
+              const isQueryable = doc.status === "ready" || doc.status === "partial";
 
               // Color-coded tints for comparison documents
               const selectionStyle = isSelected
@@ -410,7 +430,7 @@ export function DocumentSidebar({
                   className={`group relative flex items-center justify-between py-2.5 px-3 min-h-[46px] rounded text-xs transition-all cursor-pointer ${selectionStyle}`}
                 >
                   {/* Selection Checkbox for Comparison with 40px touch hit area */}
-                  {isReady && onToggleSelectDoc && (
+                  {isQueryable && onToggleSelectDoc && (
                     <div
                       onClick={(e) => {
                         e.stopPropagation();
@@ -489,6 +509,8 @@ export function DocumentSidebar({
                           className={`block font-mono text-[10px] ${
                             doc.status === "ready"
                               ? "text-ink-faint"
+                              : doc.status === "partial"
+                              ? "text-[#B45309] font-medium"
                               : doc.status === "failed"
                               ? "text-status-failed font-medium"
                               : "text-lens-teal font-medium"
@@ -496,6 +518,8 @@ export function DocumentSidebar({
                         >
                           {doc.status === "ready"
                             ? "Ready for Q&A"
+                            : doc.status === "partial"
+                            ? "Partial Ingestion (Warning)"
                             : doc.status === "failed"
                             ? "Ingestion Failed"
                             : "Analyzing..."}
@@ -506,17 +530,17 @@ export function DocumentSidebar({
 
                   {/* Actions & Status Indicator */}
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {getStatusIndicator(doc.status, doc.id)}
+                    {getStatusIndicator(doc.status, doc.id, doc.error_details)}
 
-                    {/* Retry Button if Failed */}
-                    {doc.status === "failed" && (
+                    {/* Retry Button if Failed or Partial */}
+                    {(doc.status === "failed" || doc.status === "partial") && (
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
                           onRetryDoc(doc.id);
                         }}
                         disabled={isRetrying}
-                        title="Retry Ingestion"
+                        title={doc.status === "partial" ? "Retry Full Ingestion" : "Retry Ingestion"}
                         className="p-1 text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded transition-colors"
                       >
                         <RotateCw className={`w-3 h-3 ${isRetrying ? "animate-spin" : ""}`} />

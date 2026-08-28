@@ -5,6 +5,10 @@ import pytesseract
 
 logger = logging.getLogger(__name__)
 
+class OCRProcessingError(Exception):
+    """Raised when OCR processing fails."""
+    pass
+
 def process_image_with_ocr(image_bytes: bytes) -> str:
     """
     Extracts text from an image using Pytesseract.
@@ -15,4 +19,4 @@ def process_image_with_ocr(image_bytes: bytes) -> str:
         return text
     except Exception as e:
         logger.error(f"OCR processing failed: {e}")
-        return ""
+        raise OCRProcessingError(str(e)) from e

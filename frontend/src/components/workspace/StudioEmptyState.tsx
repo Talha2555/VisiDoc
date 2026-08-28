@@ -10,6 +10,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Sparkles,
   ArrowRight,
   ChevronDown,
@@ -63,14 +64,14 @@ export function StudioEmptyState({
       <input
         type="file"
         ref={fileInputRefAudio}
-        accept=".mp3,.wav"
+        accept=".mp3,.wav,.m4a"
         className="hidden"
         onChange={(e) => handleInputChange(e, "audio")}
       />
       <input
         type="file"
         ref={fileInputRefVideo}
-        accept=".mp4"
+        accept=".mp4,.mov,.avi,.mkv"
         className="hidden"
         onChange={(e) => handleInputChange(e, "video")}
       />
@@ -82,11 +83,14 @@ export function StudioEmptyState({
             <Sparkles className="w-3.5 h-3.5" />
             <span>Multimodal Research Studio</span>
           </div>
-          <h1 className="font-serif text-3xl md:text-4xl font-bold text-ink tracking-tight mb-2.5">
+          <h1 className="font-serif text-3xl md:text-4xl font-bold text-ink tracking-tight mb-2">
             Welcome to VisiDoc
           </h1>
+          <p className="font-sans text-xs sm:text-sm font-medium text-lens-teal mb-2.5">
+            Every answer is backed by an exact page or timestamp you can verify yourself.
+          </p>
           <p className="text-sm text-ink-muted max-w-xl mx-auto leading-relaxed">
-            Select a document from your library on the left, or upload a new research paper, audio recording, or video lecture below to begin citation-grounded inquiry.
+            Select a document from your library on the left, or upload a filing, recording, or presentation below to begin citation-grounded inquiry.
           </p>
         </div>
 
@@ -139,17 +143,17 @@ export function StudioEmptyState({
                 </span>
               </div>
               <h3 className="font-serif font-semibold text-lg text-ink mb-1 group-hover:text-lens-teal transition-colors">
-                PDF Research Paper
+                PDF Document
               </h3>
               <p className="text-xs text-ink-muted leading-relaxed mb-4">
-                Full-text extraction, OCR text parsing, and Gemini Vision figure and diagram summaries.
+                Reads the full document, including tables, charts, and figures.
               </p>
             </div>
 
             <div className="pt-3 border-t border-cotton flex items-center justify-between text-xs font-medium text-lens-teal">
               <span className="inline-flex items-center">
                 <Upload className="w-3.5 h-3.5 mr-1" />
-                {uploadingType === "pdf" ? "Uploading..." : "Upload Paper (.pdf)"}
+                {uploadingType === "pdf" ? "Uploading..." : "Upload Document (.pdf)"}
               </span>
               <span className="font-mono text-[11px] text-ink-muted group-hover:text-lens-teal">
                 Max 50MB
@@ -179,7 +183,7 @@ export function StudioEmptyState({
                 Audio Recording
               </h3>
               <p className="text-xs text-ink-muted leading-relaxed mb-4">
-                Whisper speech-to-text transcription with timestamped citations and vector indexing.
+                Ask questions about what was said — every answer points to the exact moment in the recording.
               </p>
             </div>
 
@@ -216,7 +220,7 @@ export function StudioEmptyState({
                 Video Presentation
               </h3>
               <p className="text-xs text-ink-muted leading-relaxed mb-4">
-                Keyframe visual extraction aligned with audio transcription for multimodal video Q&A.
+                Understands both what&apos;s shown and what&apos;s said — ask about either.
               </p>
             </div>
 
@@ -279,7 +283,10 @@ export function StudioEmptyState({
 
                         {/* Stitch Status Indicator Pill */}
                         {doc.status === "processing" || doc.status === "uploaded" ? (
-                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cotton border border-fog text-ink/70 shrink-0">
+                          <div
+                            title="Analyzing & Ingesting — processing is actively running in the background. If processing is taking a bit longer than usual, content indexing is finalizing."
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cotton border border-fog text-ink/70 shrink-0"
+                          >
                             <Loader2 className="w-3 h-3 animate-spin text-lens-teal" />
                             <span className="font-mono text-[10px] uppercase font-medium tracking-wider text-lens-teal">
                               Analyzing...
@@ -290,6 +297,16 @@ export function StudioEmptyState({
                             <AlertCircle className="w-3 h-3 text-status-failed" />
                             <span className="font-mono text-[10px] uppercase font-medium tracking-wider text-status-failed">
                               Failed
+                            </span>
+                          </div>
+                        ) : doc.status === "partial" ? (
+                          <div
+                            title={doc.error_details && doc.error_details.length > 0 ? `Partial Ingestion:\n${doc.error_details.join("\n")}` : "Partial Ingestion (Warning)"}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] shrink-0"
+                          >
+                            <AlertTriangle className="w-3 h-3 text-[#B45309]" />
+                            <span className="font-mono text-[10px] uppercase font-medium tracking-wider text-[#B45309]">
+                              Partial
                             </span>
                           </div>
                         ) : (
@@ -307,12 +324,12 @@ export function StudioEmptyState({
                       </h5>
                       <p className="font-sans text-xs text-ink-muted line-clamp-2 leading-relaxed">
                         {isPdf
-                          ? "Full-text extraction, OCR parsing, and Gemini Vision figure summaries."
+                          ? "Reads the full document, including tables, charts, and figures."
                           : isAudio
-                          ? "Whisper speech-to-text transcription with timestamped citations."
+                          ? "Ask questions about what was said — every answer points to the exact moment in the recording."
                           : isVideo
-                          ? "Keyframe visual extraction aligned with audio transcription."
-                          : "Multimodal document vectorized in Qdrant store."}
+                          ? "Understands both what's shown and what's said — ask about either."
+                          : "Multimodal document indexed and ready for question answering."}
                       </p>
                     </div>
 

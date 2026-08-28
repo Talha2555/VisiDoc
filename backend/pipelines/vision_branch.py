@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 def _invoke_vision(llm, message):
     return llm.invoke([message])
 
+class VisionProcessingError(Exception):
+    """Raised when Gemini Vision processing fails."""
+    pass
+
 def process_image_with_vision(image_bytes: bytes, mime_type: str = "image/png") -> str:
     """
     Extracts a semantic summary from a complex figure using Gemini Vision.
@@ -47,4 +51,4 @@ def process_image_with_vision(image_bytes: bytes, mime_type: str = "image/png") 
         return str(content)
     except Exception as e:
         logger.error(f"Vision processing failed: {e}")
-        return ""
+        raise VisionProcessingError(str(e)) from e

@@ -85,9 +85,6 @@ export function AppHeader({
             <span className="font-serif font-semibold text-sm sm:text-base text-ink tracking-tight group-hover:text-lens-teal transition-colors">
               VisiDoc
             </span>
-            <span className="text-[9px] font-mono uppercase px-1 py-0.2 rounded bg-citation-gold-light text-citation-gold border border-citation-gold/30 font-medium">
-              Scholar
-            </span>
           </div>
         </div>
       </div>
@@ -153,6 +150,8 @@ export function AppHeader({
               className={`w-1.5 h-1.5 rounded-full ${
                 activeDoc.status === "ready"
                   ? "bg-status-ready"
+                  : activeDoc.status === "partial"
+                  ? "bg-amber-500"
                   : activeDoc.status === "failed"
                   ? "bg-status-failed"
                   : "bg-lens-teal animate-pulse"
@@ -162,6 +161,8 @@ export function AppHeader({
               className={`hidden sm:inline font-mono text-[9px] sm:text-[10px] uppercase tracking-wider font-bold ${
                 activeDoc.status === "ready"
                   ? "text-status-ready"
+                  : activeDoc.status === "partial"
+                  ? "text-[#B45309]"
                   : activeDoc.status === "failed"
                   ? "text-status-failed"
                   : "text-lens-teal"

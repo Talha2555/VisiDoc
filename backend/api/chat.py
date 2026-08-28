@@ -318,9 +318,9 @@ async def run_chat_pipeline(
     
     # 5. Extract and verify citations from actual answer text
     import re
-    # Match [Doc Name, Pg. 3] or [Pg. 3] or [02:15]
+    # Match [Doc Name, Pg. 3] or [Doc Name, Pg. 1, 3] or [Doc Name, 02:15] or [Pg. 3] or [02:15]
     inline_matches_multi = re.findall(
-        r'\[([^\]]+?),\s*(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[([^\]]+?),\s*(\d{1,2}:\d{2})\]',
+        r'\[([^\]]+?),\s*(?:(?:pg\.?|page|pages)\s*)?(\d{1,3}(?:\s*,\s*(?:pg\.?|page)?\s*\d{1,3})*)\]|\[([^\]]+?),\s*(\d{1,2}:\d{2}(?:\s*,\s*\d{1,2}:\d{2})*)\]',
         answer,
         flags=re.IGNORECASE
     )
@@ -337,15 +337,26 @@ async def run_chat_pipeline(
     for doc_m, pg_m, doc_m2, ts_m in inline_matches_multi:
         doc_part = (doc_m or doc_m2).strip()
         val_part = pg_m or ts_m
-        full_cit = f"{doc_part}, Pg. {val_part}" if pg_m else f"{doc_part}, {val_part}"
-        if full_cit not in seen_citations:
-            seen_citations.add(full_cit)
-            citations.append(full_cit)
+        if pg_m:
+            # Handle comma-separated pages e.g. "1, 3" or "1, Pg. 3"
+            sub_pages = re.findall(r'\d{1,3}', pg_m)
+            for sp in sub_pages:
+                full_cit = f"{doc_part}, Pg. {sp}"
+                if full_cit not in seen_citations:
+                    seen_citations.add(full_cit)
+                    citations.append(full_cit)
+        elif ts_m:
+            sub_ts = re.findall(r'\d{1,2}:\d{2}', ts_m)
+            for st in sub_ts:
+                full_cit = f"{doc_part}, {st}"
+                if full_cit not in seen_citations:
+                    seen_citations.add(full_cit)
+                    citations.append(full_cit)
 
     # Parse single citations
     for pg_match, ts_match in inline_matches_single:
         val = pg_match or ts_match
-        if val and val in valid_doc_citations:
+        if val and (val in valid_doc_citations or f"Pg. {val}" in valid_doc_citations):
             # If multi-doc, find which doc it belongs to
             matched_full = None
             if is_multi_doc:
@@ -353,7 +364,7 @@ async def run_chat_pipeline(
                     if full_key.endswith(f"Pg. {val}") or full_key.endswith(val):
                         matched_full = full_key
                         break
-            cit_to_add = matched_full if matched_full else val
+            cit_to_add = matched_full if matched_full else (f"Pg. {val}" if pg_match else val)
             if cit_to_add not in seen_citations:
                 seen_citations.add(cit_to_add)
                 citations.append(cit_to_add)
@@ -364,7 +375,17 @@ async def run_chat_pipeline(
     else:
         retrieved_contexts = []
         for cit in citations:
-            for text in chunk_citation_map.get(cit, []):
+            # 1. Exact match
+            matched_texts = chunk_citation_map.get(cit, [])
+            # 2. Suffix / partial match (e.g. filename without .pdf or normalized spacing)
+            if not matched_texts:
+                cit_norm = cit.lower().replace("_", " ").replace(".pdf", "").replace(".mp4", "").replace(".mp3", "")
+                for k, v in chunk_citation_map.items():
+                    k_norm = k.lower().replace("_", " ").replace(".pdf", "").replace(".mp4", "").replace(".mp3", "")
+                    if cit_norm in k_norm or k_norm in cit_norm:
+                        matched_texts = v
+                        break
+            for text in matched_texts:
                 if text not in retrieved_contexts:
                     retrieved_contexts.append(text)
         if not retrieved_contexts:
@@ -427,7 +448,7 @@ async def chat_with_document(
     if len(db_docs) != len(target_doc_ids):
         raise HTTPException(status_code=404, detail="One or more documents not found or access denied")
 
-    not_ready = [d.filename for d in db_docs if d.status != "ready"]
+    not_ready = [d.filename for d in db_docs if d.status not in ("ready", "partial")]
     if not_ready:
         raise HTTPException(
             status_code=400,

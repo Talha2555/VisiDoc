@@ -44,8 +44,9 @@ async def update_status(db: AsyncSession, doc_id: str, step: str, status: str, d
 
 async def process_document_background(document_id: str, ext: str):
     async with AsyncSessionLocal() as db:
+        chunks = []
+        errors = []
         try:
-            chunks = []
             storage = get_storage()
             
             with storage.get_local_filepath(document_id, ext) as file_path:
@@ -62,28 +63,45 @@ async def process_document_background(document_id: str, ext: str):
                         if block.get("type") == "image":
                             image_bytes = block["image_bytes"]
                             image_ext = block.get("ext", "png")
-                            classification = classify_image(image_bytes)
-                            if classification == "text":
-                                text = process_image_with_ocr(image_bytes)
-                                if text:
-                                    processed_blocks.append({"type": "text", "text": text, "page_number": block["page_number"]})
-                            else:
-                                summary = process_image_with_vision(image_bytes)
-                                if summary:
-                                    image_id = str(uuid.uuid4())
-                                    # Save to docstore via storage abstraction
-                                    storage.save_docstore_image(image_id, image_ext, image_bytes)
-                                    # Create a chunk directly for this image summary
-                                    chunks.append(LangchainDocument(
-                                        page_content=summary,
-                                        metadata={
-                                            "document_id": document_id, 
-                                            "page_number": block["page_number"], 
-                                            "type": "image", 
-                                            "image_id": image_id,
-                                            "ext": image_ext
-                                        }
-                                    ))
+                            page_num = block.get("page_number", 1)
+                            
+                            try:
+                                classification = classify_image(image_bytes)
+                                if classification == "text":
+                                    try:
+                                        text = process_image_with_ocr(image_bytes)
+                                        if text:
+                                            processed_blocks.append({"type": "text", "text": text, "page_number": page_num})
+                                    except Exception as ocr_err:
+                                        err_msg = f"Page {page_num} OCR processing failed: {ocr_err}"
+                                        logger.warning(err_msg)
+                                        errors.append(err_msg)
+                                else:
+                                    try:
+                                        summary = process_image_with_vision(image_bytes)
+                                        if summary:
+                                            image_id = str(uuid.uuid4())
+                                            # Save to docstore via storage abstraction
+                                            storage.save_docstore_image(image_id, image_ext, image_bytes)
+                                            # Create a chunk directly for this image summary
+                                            chunks.append(LangchainDocument(
+                                                page_content=summary,
+                                                metadata={
+                                                    "document_id": document_id, 
+                                                    "page_number": page_num, 
+                                                    "type": "image", 
+                                                    "image_id": image_id,
+                                                    "ext": image_ext
+                                                }
+                                            ))
+                                    except Exception as vis_err:
+                                        err_msg = f"Page {page_num} figure vision analysis failed: {vis_err}"
+                                        logger.warning(err_msg)
+                                        errors.append(err_msg)
+                            except Exception as cls_err:
+                                err_msg = f"Page {page_num} image classification failed: {cls_err}"
+                                logger.warning(err_msg)
+                                errors.append(err_msg)
                         else:
                             processed_blocks.append(block)
                     
@@ -91,39 +109,108 @@ async def process_document_background(document_id: str, ext: str):
                     await update_status(db, document_id, "chunking", "in_progress")
                     text_chunks = await asyncio.to_thread(chunk_text_blocks, processed_blocks, document_id)
                     chunks.extend(text_chunks)
-                    await update_status(db, document_id, "chunking", "complete")
+                    status_msg = "complete_with_errors" if errors else "complete"
+                    await update_status(db, document_id, "chunking", status_msg, details="; ".join(errors) if errors else None)
                     
-                elif file_path.lower().endswith((".mp3", ".wav")):
+                elif file_path.lower().endswith((".mp3", ".wav", ".m4a", ".ogg")):
                     from backend.pipelines.audio_pipeline import process_audio
                     await update_status(db, document_id, "audio_extraction", "in_progress")
-                    audio_chunks = await asyncio.to_thread(process_audio, file_path, document_id)
-                    chunks.extend(audio_chunks)
-                    await update_status(db, document_id, "audio_extraction", "complete")
+                    try:
+                        audio_chunks = await asyncio.to_thread(process_audio, file_path, document_id)
+                        chunks.extend(audio_chunks)
+                        await update_status(db, document_id, "audio_extraction", "complete")
+                    except Exception as aud_err:
+                        err_msg = f"Audio transcription failed: {aud_err}"
+                        logger.error(err_msg)
+                        errors.append(err_msg)
+                        await update_status(db, document_id, "audio_extraction", "failed", details=err_msg)
                     
-                elif file_path.lower().endswith(".mp4"):
+                elif file_path.lower().endswith((".mp4", ".mov", ".avi", ".mkv")):
                     from backend.pipelines.video_pipeline import process_video
                     await update_status(db, document_id, "video_processing", "in_progress")
-                    video_chunks, errors = await asyncio.to_thread(process_video, file_path, document_id)
+                    video_chunks, vid_errors = await asyncio.to_thread(process_video, file_path, document_id)
                     chunks.extend(video_chunks)
-                    status_msg = "complete_with_errors" if errors else "complete"
-                    details = "; ".join(errors) if errors else None
+                    if vid_errors:
+                        errors.extend(vid_errors)
+                    status_msg = "complete_with_errors" if vid_errors else "complete"
+                    details = "; ".join(vid_errors) if vid_errors else None
                     await update_status(db, document_id, "video_processing", status_msg, details=details)
+
+                elif file_path.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                    await update_status(db, document_id, "image_processing", "in_progress")
+                    try:
+                        with open(file_path, "rb") as img_f:
+                            image_bytes = img_f.read()
+                        image_ext = os.path.splitext(file_path)[1].lstrip(".").lower() or "png"
+                        classification = classify_image(image_bytes)
+                        if classification == "text":
+                            try:
+                                text = process_image_with_ocr(image_bytes)
+                                if text:
+                                    chunks.append(LangchainDocument(
+                                        page_content=text,
+                                        metadata={"document_id": document_id, "type": "image_ocr", "page_number": 1}
+                                    ))
+                                else:
+                                    errors.append("OCR extracted no text from image")
+                            except Exception as ocr_err:
+                                errors.append(f"Image OCR failed: {ocr_err}")
+                        else:
+                            try:
+                                summary = process_image_with_vision(image_bytes)
+                                if summary:
+                                    image_id = str(uuid.uuid4())
+                                    storage.save_docstore_image(image_id, image_ext, image_bytes)
+                                    chunks.append(LangchainDocument(
+                                        page_content=summary,
+                                        metadata={"document_id": document_id, "type": "image", "image_id": image_id, "ext": image_ext, "page_number": 1}
+                                    ))
+                                else:
+                                    errors.append("Vision model returned empty summary for image")
+                            except Exception as vis_err:
+                                errors.append(f"Image vision analysis failed: {vis_err}")
+                        status_msg = "complete_with_errors" if errors else "complete"
+                        await update_status(db, document_id, "image_processing", status_msg, details="; ".join(errors) if errors else None)
+                    except Exception as img_err:
+                        err_msg = f"Image processing failed: {img_err}"
+                        logger.error(err_msg)
+                        errors.append(err_msg)
+                        await update_status(db, document_id, "image_processing", "failed", details=err_msg)
             
-            # Step 3: Embed & Store
-            await update_status(db, document_id, "vector_storage", "in_progress")
-            await asyncio.to_thread(store_chunks_in_qdrant, chunks)
-            await update_status(db, document_id, "vector_storage", "complete")
-            
-            # Step 4: Generate 3 Document-Specific Suggested Questions (1 cheap LLM call, cached in DB)
+            # Step 3: Embed & Store if any chunks exist
             doc = await db.get(Document, uuid.UUID(document_id))
-            if doc:
-                sample_text = "\n\n".join([c.page_content for c in chunks[:4]])
-                suggested_questions = await asyncio.to_thread(
-                    generate_suggested_queries, sample_text, doc.filename
-                )
-                doc.suggested_queries = json.dumps(suggested_questions)
-                doc.status = "ready"
-                await db.commit()
+            if not doc:
+                logger.error(f"Document {document_id} not found in DB during background processing")
+                return
+
+            if chunks:
+                await update_status(db, document_id, "vector_storage", "in_progress")
+                await asyncio.to_thread(store_chunks_in_qdrant, chunks)
+                await update_status(db, document_id, "vector_storage", "complete")
+                
+                # Step 4: Generate 3 Document-Specific Suggested Questions
+                try:
+                    sample_text = "\n\n".join([c.page_content for c in chunks[:4]])
+                    suggested_questions = await asyncio.to_thread(
+                        generate_suggested_queries, sample_text, doc.filename
+                    )
+                    doc.suggested_queries = json.dumps(suggested_questions)
+                except Exception as sq_err:
+                    logger.warning(f"Suggested questions generation failed for {document_id}: {sq_err}")
+
+                if errors:
+                    doc.status = "partial"
+                    doc.error_details = json.dumps(errors)
+                else:
+                    doc.status = "ready"
+                    doc.error_details = None
+            else:
+                # No chunks produced from any modality
+                doc.status = "failed"
+                doc.error_details = json.dumps(errors if errors else ["Extraction failed to produce any usable text or visual content"])
+                await update_status(db, document_id, "processing", "failed", details="; ".join(errors) if errors else "No chunks extracted")
+
+            await db.commit()
 
         except Exception as e:
             logger.error(f"Background processing failed for document {document_id}: {e}", exc_info=True)
@@ -131,6 +218,7 @@ async def process_document_background(document_id: str, ext: str):
             doc = await db.get(Document, uuid.UUID(document_id))
             if doc:
                 doc.status = "failed"
+                doc.error_details = json.dumps([str(e)])
                 await db.commit()
 
 
@@ -141,14 +229,24 @@ async def upload_document(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    if not file.filename.lower().endswith((".pdf", ".mp3", ".wav", ".mp4")):
-        raise HTTPException(status_code=400, detail="Only PDF, MP3, WAV, and MP4 files are supported.")
+    allowed_extensions = (
+        ".pdf", ".mp3", ".wav", ".m4a", ".ogg",
+        ".mp4", ".mov", ".avi", ".mkv",
+        ".png", ".jpg", ".jpeg", ".webp"
+    )
+    if not file.filename.lower().endswith(allowed_extensions):
+        raise HTTPException(
+            status_code=400,
+            detail="Supported formats: PDF, Audio (MP3, WAV, M4A, OGG), Video (MP4, MOV, AVI, MKV), Image (PNG, JPG, JPEG, WEBP)."
+        )
         
     ext = os.path.splitext(file.filename)[1].lower()
     if ext in [".mp4", ".mov", ".avi", ".mkv"]:
         modality = "video"
     elif ext in [".mp3", ".wav", ".m4a", ".ogg"]:
         modality = "audio"
+    elif ext in [".png", ".jpg", ".jpeg", ".webp"]:
+        modality = "image"
     else:
         modality = "pdf"
 
@@ -168,11 +266,13 @@ async def upload_document(
     except StorageConnectionError as sce:
         logger.error(f"Storage upload error for {doc_id_str}: {sce}")
         new_doc.status = "failed"
+        new_doc.error_details = json.dumps(["Storage connection error"])
         await db.commit()
         raise HTTPException(status_code=502, detail="Object storage service unreachable or misconfigured")
     except Exception as se:
         logger.error(f"Storage error for {doc_id_str}: {se}")
         new_doc.status = "failed"
+        new_doc.error_details = json.dumps([str(se)])
         await db.commit()
         raise HTTPException(status_code=500, detail="Failed to save document to storage")
         
@@ -198,8 +298,9 @@ async def list_documents(
         {
             "id": str(d.id),
             "filename": d.filename,
-            "modality": d.modality or ("video" if d.filename.lower().endswith(".mp4") else "audio" if d.filename.lower().endswith((".mp3", ".wav")) else "pdf"),
+            "modality": d.modality or ("video" if d.filename.lower().endswith((".mp4", ".mov", ".avi", ".mkv")) else "audio" if d.filename.lower().endswith((".mp3", ".wav", ".m4a", ".ogg")) else "image" if d.filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) else "pdf"),
             "status": d.status,
+            "error_details": json.loads(d.error_details) if d.error_details else None,
             "suggested_queries": json.loads(d.suggested_queries) if d.suggested_queries else None,
             "created_at": d.created_at.isoformat() if d.created_at else None,
         }
@@ -236,7 +337,7 @@ async def get_document_status(
             suggested_list = json.loads(doc.suggested_queries)
         except Exception:
             suggested_list = None
-    elif doc.status == "ready":
+    elif doc.status in ("ready", "partial"):
         try:
             from backend.db.vector_store import get_qdrant_client, COLLECTION_NAME
             from backend.pipelines.suggested_queries import generate_suggested_queries
@@ -263,8 +364,9 @@ async def get_document_status(
     return {
         "document_id": str(doc.id),
         "filename": doc.filename,
-        "modality": doc.modality or ("video" if doc.filename.lower().endswith(".mp4") else "audio" if doc.filename.lower().endswith((".mp3", ".wav")) else "pdf"),
+        "modality": doc.modality or ("video" if doc.filename.lower().endswith((".mp4", ".mov", ".avi", ".mkv")) else "audio" if doc.filename.lower().endswith((".mp3", ".wav", ".m4a", ".ogg")) else "image" if doc.filename.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) else "pdf"),
         "status": doc.status,
+        "error_details": json.loads(doc.error_details) if doc.error_details else None,
         "suggested_queries": suggested_list,
         "created_at": doc.created_at.isoformat() if doc.created_at else None,
         "steps": [
@@ -399,7 +501,7 @@ async def retry_document_processing(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db)
 ):
-    """Retry ingestion and processing for a failed document."""
+    """Retry ingestion and processing for a failed or partial document."""
     try:
         doc_uuid = uuid.UUID(document_id)
     except ValueError:
@@ -414,7 +516,39 @@ async def retry_document_processing(
     if not storage.upload_exists(document_id, ext):
         raise HTTPException(status_code=404, detail="Original uploaded file not found in storage. Please re-upload.")
 
+    # 1. Clean up existing Qdrant chunks & docstore images
+    try:
+        image_refs = await asyncio.to_thread(get_document_image_ids, document_id)
+        await asyncio.to_thread(delete_document_chunks, document_id)
+        for img in image_refs:
+            img_id = img.get("image_id")
+            img_ext = img.get("ext", "png")
+            if img_id:
+                storage.delete_docstore_image(img_id, img_ext)
+    except Exception as cleanup_err:
+        logger.warning(f"Vector/image cleanup warning during retry for {document_id}: {cleanup_err}")
+
+    # 2. Evict cache entries
+    try:
+        redis_client = redis_async.from_url(settings.REDIS_URL)
+        cursor = 0
+        while True:
+            cursor, keys = await redis_client.scan(cursor=cursor, match=f"*{document_id}*", count=100)
+            if keys:
+                await redis_client.delete(*keys)
+            if cursor == 0:
+                break
+        await redis_client.aclose()
+    except Exception as cache_err:
+        logger.warning(f"Redis cache eviction warning during retry for {document_id}: {cache_err}")
+
+    # 3. Clean previous step logs
+    await db.execute(delete(ProcessingStatus).where(ProcessingStatus.document_id == doc_uuid))
+
+    # 4. Reset document status & errors
     doc.status = "processing"
+    doc.error_details = None
+    doc.suggested_queries = None
     await db.commit()
 
     background_tasks.add_task(process_document_background, document_id, ext)

@@ -114,12 +114,13 @@ Phase 6 persistent 3-panel application shell (NotebookLM pattern) implemented an
 - Multi-turn conversation memory: `run_chat_pipeline` injects sliding-window chronological history (up to 3 full turns = 6 messages) into generation context, enabling user context retention, pronoun resolution, and follow-up disambiguation with active-session cache bypass (`99497ba`).
 
 - Conversational Memory vs. Grounded Document Citation Suppression: Verified and fixed (`2c5819f`). Memory-only turns return empty citations and do not trigger phantom Source Viewer popups.
-- Multi-Document Comparison: Implemented and verified end-to-end across backend and frontend (`cc4b763`, `c0b9850`):
-  - Balanced Cross-Document Retrieval with strict max document limit ($N \le 4$), per-document chunk budget allocation ($K = 8$ total, $\max(2, 8 // N)$ per doc), and per-doc floor warning.
-  - Backward-compatible `session_key` DB schema migration (`multi:docA_id+docB_id`) supporting multi-turn conversation memory in comparison mode.
-  - Multi-document cascading deletion on document removal.
-  - Disambiguated citations (`[Doc Name, Pg. X]`) and dynamic comparative starter questions synthesized from participating documents' cached queries.
-  - Multi-selection UI in `DocumentSidebar`, `AppHeader` comparison mode banner, and unified `SourceViewerPanel` document routing.
+- Proactive Embedding Rate Limiter & Concurrency Locking: Implemented in `backend/db/vector_store.py` (`TokenBucketRateLimiter`, `EMBEDDING_CONCURRENCY_LOCK`, dynamic `retryDelay` parsing from Gemini 429 exceptions) with plain-language frontend status surfacing (`DocumentSidebar.tsx`, `StudioEmptyState.tsx`) and verified via `tests/test_embedding_rate_limiter.py`.
+- Multi-Document Mixed-Modality Stress Testing: Verified live across 5 realistic mixed scenarios (`scripts/test_multi_doc_stress.py`):
+  1. PDF + PDF (Transduction vs. Bidirectional Pretraining with `[Doc, Pg. X]` page citations)
+  2. PDF + Video (Paper error rate vs. Lecture skip-connection gradient highway with `[PDF, Pg. X]` and `[Video, MM:SS]` timestamp citations)
+  3. PDF + Audio (Audited 10-Q filing vs. CEO spoken interview backlog statements with `[PDF, Pg. X]` and `[Audio, MM:SS]` citations)
+  4. Partial + Ready (Clinical trial PDF vs. Video where audio transcription failed but visual slides were indexed; answered gracefully from available modalities without hallucinations)
+  5. Targeted Single-Document in Comparison Session (Transformer BLEU score question; cited strictly `Attention_Is_All_You_Need.pdf` with zero force-blending from `BERT`).
 
 REMAINING TODO / NEXT UP:
 1. Center panel Studio Empty State redesign — visual enhancement for first-time / unselected state.

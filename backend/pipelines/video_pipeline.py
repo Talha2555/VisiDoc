@@ -82,17 +82,22 @@ def process_video(file_path: str, document_id: str) -> Tuple[List[LangchainDocum
                     classification = classify_image(image_bytes)
                     
                     if classification == "text":
-                        text = process_image_with_ocr(image_bytes)
-                        if text:
-                            chunks.append(LangchainDocument(
-                                page_content=text,
-                                metadata={
-                                    "document_id": document_id,
-                                    "type": "video_frame",
-                                    "timestamp_sec": timestamp_sec,
-                                    "formatted_timestamp": format_timestamp(timestamp_sec)
-                                }
-                            ))
+                        try:
+                            text = process_image_with_ocr(image_bytes)
+                            if text:
+                                chunks.append(LangchainDocument(
+                                    page_content=text,
+                                    metadata={
+                                        "document_id": document_id,
+                                        "type": "video_frame",
+                                        "timestamp_sec": timestamp_sec,
+                                        "formatted_timestamp": format_timestamp(timestamp_sec)
+                                    }
+                                ))
+                        except Exception as ocr_err:
+                            err_msg = f"Keyframe at {format_timestamp(timestamp_sec)} OCR failed: {ocr_err}"
+                            logger.warning(err_msg)
+                            errors.append(err_msg)
                     else:
                         if processed_vision_frames >= max_vision_frames:
                             logger.warning(f"Reached max vision frames ({max_vision_frames}) for video {file_path}. Skipping remaining keyframes.")
@@ -101,23 +106,28 @@ def process_video(file_path: str, document_id: str) -> Tuple[List[LangchainDocum
                         # Sleep to respect 15 RPM limit (1 req / 4s)
                         time.sleep(4)
                         
-                        summary = process_image_with_vision(image_bytes)
-                        if summary:
-                            processed_vision_frames += 1
-                            image_id = str(uuid.uuid4())
-                            get_storage().save_docstore_image(image_id, "png", image_bytes)
-                                
-                            chunks.append(LangchainDocument(
-                                page_content=summary,
-                                metadata={
-                                    "document_id": document_id,
-                                    "type": "video_frame",
-                                    "image_id": image_id,
-                                    "ext": "png",
-                                    "timestamp_sec": timestamp_sec,
-                                    "formatted_timestamp": format_timestamp(timestamp_sec)
-                                }
-                            ))
+                        try:
+                            summary = process_image_with_vision(image_bytes)
+                            if summary:
+                                processed_vision_frames += 1
+                                image_id = str(uuid.uuid4())
+                                get_storage().save_docstore_image(image_id, "png", image_bytes)
+                                    
+                                chunks.append(LangchainDocument(
+                                    page_content=summary,
+                                    metadata={
+                                        "document_id": document_id,
+                                        "type": "video_frame",
+                                        "image_id": image_id,
+                                        "ext": "png",
+                                        "timestamp_sec": timestamp_sec,
+                                        "formatted_timestamp": format_timestamp(timestamp_sec)
+                                    }
+                                ))
+                        except Exception as vis_err:
+                            err_msg = f"Keyframe at {format_timestamp(timestamp_sec)} vision failed: {vis_err}"
+                            logger.warning(err_msg)
+                            errors.append(err_msg)
                             
             success, frame = cap.read()
             frame_count += 1
