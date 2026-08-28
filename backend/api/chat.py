@@ -14,7 +14,7 @@ from langchain_core.outputs import Generation
 from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
 from backend.core.storage import get_storage
-from backend.db.vector_store import get_vector_store, get_embeddings
+from backend.db.vector_store import get_vector_store, get_embeddings, get_qdrant_client, COLLECTION_NAME
 import uuid
 import os
 import base64
@@ -147,12 +147,13 @@ async def run_chat_pipeline(
 
     ls.set_run_metadata(cache_status="miss" if not has_history else "bypassed_history_context")
 
-    # 3. Cross-Document Balanced Multimodal Retrieval
+    # 3. Cross-Document Balanced Multimodal Retrieval & Index Liveness Check
     vector_store = get_vector_store()
     total_budget = 8 if is_multi_doc else 6
     per_doc_quota = max(2, total_budget // len(sorted_doc_ids))
     
     all_retrieved_docs = []
+    missing_index_docs = []
     
     for doc_id in sorted_doc_ids:
         doc_filename = doc_metadata_map.get(doc_id, {}).get("filename", f"Doc {doc_id[:8]}")
@@ -166,8 +167,23 @@ async def run_chat_pipeline(
         )
         doc_results = vector_store.similarity_search(query, k=per_doc_quota + 2, filter=base_filter)
         
-        # Floor warning check
-        if len(doc_results) < per_doc_quota:
+        # Pre-query liveness check: if 0 chunks returned, verify if vector index is empty
+        if not doc_results:
+            try:
+                client = get_qdrant_client()
+                scroll_check, _ = client.scroll(
+                    collection_name=COLLECTION_NAME,
+                    scroll_filter=base_filter,
+                    limit=1,
+                    with_payload=False,
+                    with_vectors=False
+                )
+                if not scroll_check:
+                    missing_index_docs.append((doc_id, doc_filename))
+                    print(f"WARNING: Document '{doc_filename}' (ID: {doc_id}) has 0 chunks in Qdrant index.", flush=True)
+            except Exception as qc_err:
+                print(f"WARNING: Qdrant liveness check error for {doc_id}: {qc_err}", flush=True)
+        elif len(doc_results) < per_doc_quota:
             print(
                 f"WARNING: Document '{doc_filename}' (ID: {doc_id}) returned {len(doc_results)} chunks (below floor quota {per_doc_quota})",
                 flush=True
@@ -186,6 +202,35 @@ async def run_chat_pipeline(
             d.metadata["doc_filename"] = doc_filename
             d.metadata["source_doc_id"] = doc_id
         all_retrieved_docs.extend(doc_selected)
+
+    # If documents are missing their vector index entirely, update DB status and prompt retry
+    if missing_index_docs:
+        from backend.db.session import AsyncSessionLocal
+        try:
+            async with AsyncSessionLocal() as db:
+                for mid, mname in missing_index_docs:
+                    try:
+                        m_uuid = uuid.UUID(mid)
+                        doc_obj = await db.get(Document, m_uuid)
+                        if doc_obj:
+                            doc_obj.status = "failed"
+                            doc_obj.error_details = json.dumps(["Vector search index is empty or out of sync. Please retry ingestion."])
+                    except Exception:
+                        pass
+                await db.commit()
+        except Exception as db_err:
+            print(f"WARNING: Error updating status for zero-chunk documents: {db_err}", flush=True)
+
+        # Single-document mode: return clear actionable prompt
+        if not is_multi_doc:
+            mid, mname = missing_index_docs[0]
+            answer = f"This document's indexed content is currently unavailable or out of sync. Please click 'Retry Ingestion' to re-index it."
+            return answer, [], []
+
+        # Multi-document mode: if ALL selected documents are missing indexes
+        if len(missing_index_docs) == len(sorted_doc_ids):
+            answer = "The selected documents are currently missing their search indexes. Please click 'Retry Ingestion' to re-index them."
+            return answer, [], []
         
     docs = all_retrieved_docs[:total_budget]
     
