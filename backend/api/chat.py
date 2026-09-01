@@ -645,13 +645,13 @@ async def get_chat_history(
         citations = []
         if r.role == "ai":
             raw_cits = re.findall(
-                r'\[([^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3})\]|\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
+                r'\[([^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3})\]|\[([^\]]+?,\s*\d{1,2}:\d{2})\]|\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
                 r.message,
                 flags=re.IGNORECASE
             )
             seen = set()
-            for full_m, pg_match, ts_match in raw_cits:
-                val = full_m or pg_match or ts_match
+            for full_m, ts_full_m, pg_match, ts_match in raw_cits:
+                val = full_m or ts_full_m or pg_match or ts_match
                 if val and val not in seen:
                     seen.add(val)
                     citations.append(val)

@@ -92,6 +92,23 @@ export function ChatWorkspace({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
 
+  // Helper to extract citation chips from raw text if citations array is empty
+  const extractCitationsFromText = (text: string): string[] => {
+    if (!text) return [];
+    const citRegex = /\[([^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3})\]|\[([^\]]+?,\s*\d{1,2}:\d{2})\]|\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]/gi;
+    const matches: string[] = [];
+    const seen = new Set<string>();
+    let match;
+    while ((match = citRegex.exec(text)) !== null) {
+      const val = match[1] || match[2] || match[3] || match[4];
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        matches.push(val);
+      }
+    }
+    return matches;
+  };
+
   // Fetch full status, cached suggested queries, and chat history when active document(s) change
   useEffect(() => {
     let isMounted = true;
@@ -118,16 +135,41 @@ export function ChatWorkspace({
           if (isMounted) {
             setMultiDocDetails(statuses);
             if (historyData && historyData.length > 0) {
-              setMessages(historyData);
-              const lastAiMsgWithCits = [...historyData]
+              const normalizedHistory = historyData.map((m) => ({
+                ...m,
+                citations: m.citations && m.citations.length > 0 ? m.citations : extractCitationsFromText(m.content),
+              }));
+              setMessages(normalizedHistory);
+
+              const lastAiMsgWithCits = [...normalizedHistory]
                 .reverse()
-                .find((m) => m.role === "ai" && m.citations && m.citations.some((c) => c && c.trim().length > 0));
-              if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
-                const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
-                if (validCit) {
-                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts, false);
-                }
+                .find((m) => m.role === "ai" && m.citations && m.citations.length > 0);
+
+              if (lastAiMsgWithCits && lastAiMsgWithCits.citations && lastAiMsgWithCits.citations.length > 0) {
+                handleCitationClick(lastAiMsgWithCits.citations[0], lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts || [], false);
+              } else if (comparisonDocuments[0]) {
+                // Fallback to Page 1 of first comparison document
+                onSelectCitation({
+                  label: "Page 1",
+                  contextText: "",
+                  pageNumber: "1",
+                  messageId: "doc-init",
+                  documentId: comparisonDocuments[0].id,
+                  documentFilename: comparisonDocuments[0].filename,
+                  docModality: comparisonDocuments[0].modality,
+                }, false);
               }
+            } else if (comparisonDocuments[0]) {
+              // Empty history - default to Page 1 of first comparison doc
+              onSelectCitation({
+                label: "Page 1",
+                contextText: "",
+                pageNumber: "1",
+                messageId: "doc-init",
+                documentId: comparisonDocuments[0].id,
+                documentFilename: comparisonDocuments[0].filename,
+                docModality: comparisonDocuments[0].modality,
+              }, false);
             }
 
             const unready = statuses.filter((s) => s.status !== "ready" && s.status !== "partial");
@@ -149,16 +191,41 @@ export function ChatWorkspace({
           if (isMounted) {
             setDocDetails(statusData);
             if (historyData && historyData.length > 0) {
-              setMessages(historyData);
-              const lastAiMsgWithCits = [...historyData]
+              const normalizedHistory = historyData.map((m) => ({
+                ...m,
+                citations: m.citations && m.citations.length > 0 ? m.citations : extractCitationsFromText(m.content),
+              }));
+              setMessages(normalizedHistory);
+
+              const lastAiMsgWithCits = [...normalizedHistory]
                 .reverse()
-                .find((m) => m.role === "ai" && m.citations && m.citations.some((c) => c && c.trim().length > 0));
-              if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
-                const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
-                if (validCit) {
-                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts, false);
-                }
+                .find((m) => m.role === "ai" && m.citations && m.citations.length > 0);
+
+              if (lastAiMsgWithCits && lastAiMsgWithCits.citations && lastAiMsgWithCits.citations.length > 0) {
+                handleCitationClick(lastAiMsgWithCits.citations[0], lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts || [], false);
+              } else {
+                // Fallback to Page 1 of primary doc
+                onSelectCitation({
+                  label: "Page 1",
+                  contextText: "",
+                  pageNumber: "1",
+                  messageId: "doc-init",
+                  documentId: primaryDoc.id,
+                  documentFilename: primaryDoc.filename,
+                  docModality: primaryDoc.modality,
+                }, false);
               }
+            } else {
+              // Empty history - default to Page 1 of primary doc
+              onSelectCitation({
+                label: "Page 1",
+                contextText: "",
+                pageNumber: "1",
+                messageId: "doc-init",
+                documentId: primaryDoc.id,
+                documentFilename: primaryDoc.filename,
+                docModality: primaryDoc.modality,
+              }, false);
             }
 
             if (statusData.status !== "ready" && statusData.status !== "partial") {
@@ -727,7 +794,11 @@ export function ChatWorkspace({
                         </div>
                       </div>
                     ) : (
-                      <MarkdownRenderer content={msg.content} className="text-sm md:text-base text-ink leading-relaxed" />
+                      <MarkdownRenderer
+                        content={msg.content}
+                        className="text-sm md:text-base text-ink leading-relaxed"
+                        onCitationClick={(cit) => handleCitationClick(cit, msg.id, msg.retrieved_contexts || [], true)}
+                      />
                     )}
 
                     {/* Citation Chips */}

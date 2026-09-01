@@ -76,31 +76,38 @@ export function SourceViewerPanel({
   const effectiveDocFilename = currentDocObj?.filename || activeCitation?.documentFilename || documentFilename;
   const effectiveModality = currentDocObj?.modality || activeCitation?.docModality || docModality;
 
-  // Extract page number from citation
+  // Extract page number from citation or fallback to Page 1 for PDFs
   const pageNum = React.useMemo(() => {
-    if (!activeCitation) return null;
-    if (activeCitation.pageNumber) {
-      const match = activeCitation.pageNumber.match(/\d+/);
-      if (match) return parseInt(match[0], 10);
+    if (activeCitation) {
+      if (activeCitation.pageNumber) {
+        const match = activeCitation.pageNumber.match(/\d+/);
+        if (match) return parseInt(match[0], 10);
+      }
+      const match = activeCitation.label?.match(/pg\.?\s*(\d+)|page\s*(\d+)|\[(\d+)\]/i);
+      if (match) return parseInt(match[1] || match[2] || match[3], 10);
     }
-    const match = activeCitation.label.match(/pg\.?\s*(\d+)|page\s*(\d+)|\[(\d+)\]/i);
-    if (match) return parseInt(match[1] || match[2] || match[3], 10);
+    // Fallback: Default to Page 1 for PDF documents
+    if (effectiveDocId && effectiveModality !== "video" && effectiveModality !== "audio") {
+      return 1;
+    }
     return null;
-  }, [activeCitation]);
+  }, [activeCitation, effectiveDocId, effectiveModality]);
 
   const isPdfCitation = effectiveModality !== "video" && effectiveModality !== "audio" && (pageNum !== null || !activeCitation?.timestamp);
 
-  // Fetch rendered PDF page image whenever citation changes
+  // Fetch rendered PDF page image whenever citation or active document changes
   useEffect(() => {
     let objectUrl: string | null = null;
     setZoomLevel(1.0);
 
-    if (isOpen && effectiveDocId && pageNum !== null && isPdfCitation && activeCitation) {
+    if (isOpen && effectiveDocId && pageNum !== null && isPdfCitation) {
       setLoadingPage(true);
       setPageError(false);
 
+      const snippet = activeCitation?.contextText || "";
+
       api
-        .fetchDocumentPageBlob(effectiveDocId, pageNum, activeCitation.contextText)
+        .fetchDocumentPageBlob(effectiveDocId, pageNum, snippet)
         .then((blob) => {
           objectUrl = URL.createObjectURL(blob);
           setPageImageUrl(objectUrl);
@@ -122,7 +129,7 @@ export function SourceViewerPanel({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [isOpen, effectiveDocId, pageNum, isPdfCitation, activeCitation]);
+  }, [isOpen, effectiveDocId, pageNum, isPdfCitation, activeCitation?.contextText, activeCitation?.messageId]);
 
   const handleCopyExcerpt = () => {
     if (!activeCitation?.contextText) return;
@@ -309,84 +316,129 @@ export function SourceViewerPanel({
 
         {/* Source Content Stream */}
         <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
-          {activeCitation ? (
-            <>
-              {/* PDF PAGE VIEW MODE */}
-              {isPdfCitation && activeTab === "page" && (
-                <div className="flex flex-col gap-3">
-                  {/* Page Toolbar */}
-                  <div className="flex items-center justify-between bg-cotton p-2 rounded border border-fog text-xs font-mono">
-                    <span className="font-semibold text-ink flex items-center gap-1">
-                      <BookOpen className="w-3.5 h-3.5 text-citation-gold" />
-                      PAGE {pageNum}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => setZoomLevel((z) => Math.max(0.75, z - 0.25))}
-                        disabled={zoomLevel <= 0.75}
-                        className="p-1 hover:bg-white rounded border border-transparent hover:border-fog text-ink-muted hover:text-ink disabled:opacity-40"
-                        title="Zoom out"
-                      >
-                        <ZoomOut className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="text-[10px] text-ink-muted px-1">
-                        {Math.round(zoomLevel * 100)}%
-                      </span>
-                      <button
-                        onClick={() => setZoomLevel((z) => Math.min(2.0, z + 0.25))}
-                        disabled={zoomLevel >= 2.0}
-                        className="p-1 hover:bg-white rounded border border-transparent hover:border-fog text-ink-muted hover:text-ink disabled:opacity-40"
-                        title="Zoom in"
-                      >
-                        <ZoomIn className="w-3.5 h-3.5" />
-                      </button>
-                      {zoomLevel !== 1.0 && (
-                        <button
-                          onClick={() => setZoomLevel(1.0)}
-                          className="p-1 hover:bg-white rounded border border-transparent hover:border-fog text-ink-muted hover:text-ink ml-1"
-                          title="Reset zoom"
-                        >
-                          <RotateCcw className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+          {isPdfCitation && pageNum !== null ? (
+            <div className="flex flex-col gap-3">
+              {/* Page Toolbar */}
+              <div className="flex items-center justify-between bg-cotton p-2 rounded border border-fog text-xs font-mono">
+                <span className="font-semibold text-ink flex items-center gap-1">
+                  <BookOpen className="w-3.5 h-3.5 text-citation-gold" />
+                  PAGE {pageNum}
+                  {!activeCitation && <span className="text-[10px] text-ink-faint font-normal ml-1">(Document Overview)</span>}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setZoomLevel((z) => Math.max(0.75, z - 0.25))}
+                    disabled={zoomLevel <= 0.75}
+                    className="p-1 hover:bg-white rounded border border-transparent hover:border-fog text-ink-muted hover:text-ink disabled:opacity-40 cursor-pointer"
+                    title="Zoom out"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="text-[10px] text-ink-muted px-1">
+                    {Math.round(zoomLevel * 100)}%
+                  </span>
+                  <button
+                    onClick={() => setZoomLevel((z) => Math.min(2.0, z + 0.25))}
+                    disabled={zoomLevel >= 2.0}
+                    className="p-1 hover:bg-white rounded border border-transparent hover:border-fog text-ink-muted hover:text-ink disabled:opacity-40 cursor-pointer"
+                    title="Zoom in"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                  {zoomLevel !== 1.0 && (
+                    <button
+                      onClick={() => setZoomLevel(1.0)}
+                      className="p-1 hover:bg-white rounded border border-transparent hover:border-fog text-ink-muted hover:text-ink ml-1 cursor-pointer"
+                      title="Reset zoom"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
 
-                  {/* Rendered PDF Page Canvas Container */}
-                  <div className="relative bg-cotton rounded border border-fog min-h-[260px] flex items-center justify-center overflow-auto max-h-[50vh] p-2">
-                    {loadingPage ? (
-                      <div className="flex flex-col items-center justify-center gap-2 py-10 text-lens-teal">
-                        <Loader2 className="w-6 h-6 animate-spin" />
-                        <span className="font-mono text-xs text-ink-muted">Rendering page {pageNum}...</span>
-                      </div>
-                    ) : pageError || !pageImageUrl ? (
-                      <div className="flex flex-col items-center justify-center gap-2 py-8 text-center p-4 text-ink-muted">
-                        <AlertCircle className="w-6 h-6 text-amber-500" />
-                        <span className="font-sans text-xs">Could not render page image preview.</span>
-                        <button
-                          onClick={() => setActiveTab("excerpt")}
-                          className="font-mono text-[11px] text-lens-teal hover:underline mt-1"
-                        >
-                          Switch to Text Excerpt &rarr;
-                        </button>
-                      </div>
-                    ) : (
-                      <div
-                        style={{ transform: `scale(${zoomLevel})`, transformOrigin: "top center" }}
-                        className="transition-transform duration-150 w-full flex justify-center"
+              {/* Rendered PDF Page Canvas Container */}
+              <div className="relative bg-cotton rounded border border-fog min-h-[260px] flex items-center justify-center overflow-auto max-h-[50vh] p-2">
+                {loadingPage ? (
+                  <div className="flex flex-col items-center justify-center gap-2 py-10 text-lens-teal">
+                    <Loader2 className="w-6 h-6 animate-spin" />
+                    <span className="font-mono text-xs text-ink-muted">Rendering page {pageNum}...</span>
+                  </div>
+                ) : pageError || !pageImageUrl ? (
+                  <div className="flex flex-col items-center justify-center gap-2 py-8 text-center p-4 text-ink-muted">
+                    <AlertCircle className="w-6 h-6 text-amber-500" />
+                    <span className="font-sans text-xs">Could not render page image preview.</span>
+                    {activeCitation?.contextText && (
+                      <button
+                        onClick={() => setActiveTab("excerpt")}
+                        className="font-mono text-[11px] text-lens-teal hover:underline mt-1 cursor-pointer"
                       >
-                        <img
-                          src={pageImageUrl}
-                          alt={`Rendered PDF page ${pageNum}`}
-                          className="w-full h-auto object-contain rounded shadow-xs border border-fog/80 bg-white"
-                        />
-                      </div>
+                        Switch to Text Excerpt &rarr;
+                      </button>
                     )}
+                  </div>
+                ) : (
+                  <div
+                    style={{ transform: `scale(${zoomLevel})`, transformOrigin: "top center" }}
+                    className="transition-transform duration-150 w-full flex justify-center"
+                  >
+                    <img
+                      src={pageImageUrl}
+                      alt={`Rendered PDF page ${pageNum}`}
+                      className="w-full h-auto object-contain rounded shadow-xs border border-fog/80 bg-white"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Highlighted Excerpt Quote if Citation Active */}
+              {activeCitation && activeCitation.contextText ? (
+                <div className="relative p-3.5 rounded bg-citation-gold-light border-l-2 border-citation-gold text-ink">
+                  <Quote className="w-5 h-5 text-citation-gold/30 absolute top-2 right-2" />
+                  <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-1.5">
+                      {activeCitation.timestamp ? (
+                        <Clock className="w-3.5 h-3.5 text-citation-gold" />
+                      ) : (
+                        <BookOpen className="w-3.5 h-3.5 text-citation-gold" />
+                      )}
+                      <span className="font-mono text-[11px] font-semibold text-citation-gold uppercase tracking-wider">
+                        {activeCitation.label}
+                      </span>
+                    </div>
+                    <button
+                      onClick={handleCopyExcerpt}
+                      className="p-1 text-ink-faint hover:text-ink transition-colors rounded cursor-pointer"
+                      title="Copy excerpt"
+                    >
+                      {copiedContext ? (
+                        <Check className="w-3.5 h-3.5 text-status-ready" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  <p className="font-sans text-xs italic leading-relaxed text-ink line-clamp-4">
+                    &ldquo;{activeCitation.contextText}&rdquo;
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Full Retrieved Segment (if on excerpt tab) */}
+              {activeTab === "excerpt" && activeCitation?.contextText && (
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint block mb-2">
+                    Full Retrieved Segment
+                  </span>
+                  <div className="p-3 bg-cotton rounded border border-fog text-xs font-sans text-ink leading-relaxed whitespace-pre-wrap max-h-[30vh] overflow-y-auto">
+                    {activeCitation.contextText}
                   </div>
                 </div>
               )}
-
-              {/* Highlighted Excerpt Quote */}
+            </div>
+          ) : activeCitation ? (
+            /* Audio/Video Excerpt Mode */
+            <div className="flex flex-col gap-3">
               <div className="relative p-3.5 rounded bg-citation-gold-light border-l-2 border-citation-gold text-ink">
                 <Quote className="w-5 h-5 text-citation-gold/30 absolute top-2 right-2" />
                 <div className="flex items-center justify-between mb-1.5">
@@ -412,13 +464,14 @@ export function SourceViewerPanel({
                     )}
                   </button>
                 </div>
-                <p className="font-sans text-xs italic leading-relaxed text-ink line-clamp-4">
-                  &ldquo;{activeCitation.contextText}&rdquo;
-                </p>
+                {activeCitation.contextText && (
+                  <p className="font-sans text-xs italic leading-relaxed text-ink line-clamp-4">
+                    &ldquo;{activeCitation.contextText}&rdquo;
+                  </p>
+                )}
               </div>
 
-              {/* Full Retrieved Segment (if on excerpt tab or audio/video) */}
-              {(!isPdfCitation || activeTab === "excerpt") && (
+              {activeCitation.contextText && (
                 <div>
                   <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint block mb-2">
                     Full Retrieved Segment
@@ -428,7 +481,7 @@ export function SourceViewerPanel({
                   </div>
                 </div>
               )}
-            </>
+            </div>
           ) : (
             /* Empty State */
             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 my-auto">

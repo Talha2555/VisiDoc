@@ -290,7 +290,7 @@ export default function UnifiedShellPage() {
 
   // Citation selection handler with explicit openViewer flag to protect mobile responsive chat view
   const handleCitationSelect = useCallback((cit: ActiveCitation | null, openViewer?: boolean) => {
-    if (!cit || !cit.contextText || cit.contextText.trim() === "" || !cit.label) {
+    if (!cit || !cit.label || cit.label.trim() === "") {
       setActiveCitation(null);
       return;
     }

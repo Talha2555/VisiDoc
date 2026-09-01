@@ -6,12 +6,16 @@ import { Check, Copy } from "lucide-react";
 interface MarkdownRendererProps {
   content: string;
   className?: string;
+  onCitationClick?: (citation: string) => void;
 }
 
 /**
- * Render inline markdown styles: Bold, Italic, Inline Code, and Links.
+ * Render inline markdown styles: Bold, Italic, Inline Code, Links, and Citation Chips.
  */
-function renderInlineMarkdown(text: string): React.ReactNode {
+function renderInlineMarkdown(
+  text: string,
+  onCitationClick?: (citation: string) => void
+): React.ReactNode {
   const tokens = [];
   let remaining = text;
   let key = 0;
@@ -37,7 +41,7 @@ function renderInlineMarkdown(text: string): React.ReactNode {
     if (boldItalicMatch) {
       tokens.push(
         <strong key={`bi-${key++}`} className="font-bold italic text-ink">
-          {renderInlineMarkdown(boldItalicMatch[2])}
+          {renderInlineMarkdown(boldItalicMatch[2], onCitationClick)}
         </strong>
       );
       remaining = remaining.slice(boldItalicMatch[0].length);
@@ -49,7 +53,7 @@ function renderInlineMarkdown(text: string): React.ReactNode {
     if (boldMatch) {
       tokens.push(
         <strong key={`b-${key++}`} className="font-semibold text-ink">
-          {renderInlineMarkdown(boldMatch[2])}
+          {renderInlineMarkdown(boldMatch[2], onCitationClick)}
         </strong>
       );
       remaining = remaining.slice(boldMatch[0].length);
@@ -61,7 +65,7 @@ function renderInlineMarkdown(text: string): React.ReactNode {
     if (italicMatch && !remaining.startsWith("**") && !remaining.startsWith("__")) {
       tokens.push(
         <em key={`i-${key++}`} className="italic text-ink">
-          {renderInlineMarkdown(italicMatch[2])}
+          {renderInlineMarkdown(italicMatch[2], onCitationClick)}
         </em>
       );
       remaining = remaining.slice(italicMatch[0].length);
@@ -83,6 +87,38 @@ function renderInlineMarkdown(text: string): React.ReactNode {
         </a>
       );
       remaining = remaining.slice(linkMatch[0].length);
+      continue;
+    }
+
+    // 6. Inline Citation Tag: [Pg. X], [Page X], [Doc, Pg. X], [MM:SS]
+    const citationMatch = remaining.match(
+      /^\[((?:[^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3})|(?:[^\]]+?,\s*\d{1,2}:\d{2})|(?:pg\.?\s*|page\s*)?\d{1,3}|\d{1,2}:\d{2})\](?!\()/i
+    );
+    if (citationMatch) {
+      const citText = citationMatch[1].trim();
+      if (onCitationClick) {
+        tokens.push(
+          <button
+            key={`cit-${key++}`}
+            type="button"
+            onClick={() => onCitationClick(citText)}
+            className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.2 rounded bg-lens-teal-light hover:bg-lens-teal text-lens-teal hover:text-white font-mono text-[11px] font-semibold border border-lens-teal/40 transition-colors align-baseline shadow-2xs cursor-pointer active:scale-95"
+            title={`Inspect source for ${citText}`}
+          >
+            [{citText}]
+          </button>
+        );
+      } else {
+        tokens.push(
+          <span
+            key={`cit-${key++}`}
+            className="inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.2 rounded bg-lens-teal-light/60 text-lens-teal font-mono text-[11px] font-semibold border border-lens-teal/30 align-baseline select-none"
+          >
+            [{citText}]
+          </span>
+        );
+      }
+      remaining = remaining.slice(citationMatch[0].length);
       continue;
     }
 
@@ -147,7 +183,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 /**
  * Table parser and renderer
  */
-function MarkdownTable({ lines }: { lines: string[] }) {
+function MarkdownTable({ lines, onCitationClick }: { lines: string[]; onCitationClick?: (citation: string) => void }) {
   if (lines.length < 2) return null;
 
   const parseRow = (line: string) =>
@@ -169,7 +205,7 @@ function MarkdownTable({ lines }: { lines: string[] }) {
                 key={idx}
                 className="px-3 py-2 text-left font-serif font-semibold text-ink border-r border-fog last:border-r-0"
               >
-                {renderInlineMarkdown(h)}
+                {renderInlineMarkdown(h, onCitationClick)}
               </th>
             ))}
           </tr>
@@ -185,7 +221,7 @@ function MarkdownTable({ lines }: { lines: string[] }) {
                   key={cIdx}
                   className="px-3 py-2 text-ink border-r border-fog last:border-r-0"
                 >
-                  {renderInlineMarkdown(cell)}
+                  {renderInlineMarkdown(cell, onCitationClick)}
                 </td>
               ))}
             </tr>
@@ -196,7 +232,7 @@ function MarkdownTable({ lines }: { lines: string[] }) {
   );
 }
 
-export function MarkdownRenderer({ content, className = "" }: MarkdownRendererProps) {
+export function MarkdownRenderer({ content, className = "", onCitationClick }: MarkdownRendererProps) {
   if (!content) return null;
 
   const rawLines = content.split("\n");
@@ -239,7 +275,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
         tableLines.push(rawLines[lineIdx]);
         lineIdx++;
       }
-      elements.push(<MarkdownTable key={`table-${elemKey++}`} lines={tableLines} />);
+      elements.push(<MarkdownTable key={`table-${elemKey++}`} lines={tableLines} onCitationClick={onCitationClick} />);
       continue;
     }
 
@@ -254,7 +290,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
             key={`h1-${elemKey++}`}
             className="font-serif text-lg md:text-xl font-bold text-ink mt-3 mb-1.5 pb-1 border-b border-fog"
           >
-            {renderInlineMarkdown(text)}
+            {renderInlineMarkdown(text, onCitationClick)}
           </h1>
         );
       } else if (level === 2) {
@@ -263,7 +299,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
             key={`h2-${elemKey++}`}
             className="font-serif text-base md:text-lg font-bold text-ink mt-2.5 mb-1"
           >
-            {renderInlineMarkdown(text)}
+            {renderInlineMarkdown(text, onCitationClick)}
           </h2>
         );
       } else if (level === 3) {
@@ -272,7 +308,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
             key={`h3-${elemKey++}`}
             className="font-serif text-sm md:text-base font-semibold text-ink mt-2 mb-1"
           >
-            {renderInlineMarkdown(text)}
+            {renderInlineMarkdown(text, onCitationClick)}
           </h3>
         );
       } else {
@@ -281,7 +317,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
             key={`h4-${elemKey++}`}
             className="font-serif text-xs md:text-sm font-semibold text-ink-muted uppercase tracking-wider mt-2 mb-1"
           >
-            {renderInlineMarkdown(text)}
+            {renderInlineMarkdown(text, onCitationClick)}
           </h4>
         );
       }
@@ -303,7 +339,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
         >
           {quoteLines.map((ql, qIdx) => (
             <p key={qIdx} className={qIdx > 0 ? "mt-1" : ""}>
-              {renderInlineMarkdown(ql)}
+              {renderInlineMarkdown(ql, onCitationClick)}
             </p>
           ))}
         </blockquote>
@@ -349,7 +385,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
               className="flex items-start gap-2 text-xs md:text-sm text-ink leading-relaxed"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-lens-teal shrink-0 mt-2" />
-              <div className="flex-1">{renderInlineMarkdown(item.text)}</div>
+              <div className="flex-1">{renderInlineMarkdown(item.text, onCitationClick)}</div>
             </li>
           ))}
         </ul>
@@ -389,7 +425,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
               <span className="font-mono text-xs font-bold text-lens-teal shrink-0 mt-0.5 min-w-[1.25rem]">
                 {item.num}.
               </span>
-              <div className="flex-1">{renderInlineMarkdown(item.text)}</div>
+              <div className="flex-1">{renderInlineMarkdown(item.text, onCitationClick)}</div>
             </li>
           ))}
         </ol>
@@ -425,7 +461,7 @@ export function MarkdownRenderer({ content, className = "" }: MarkdownRendererPr
           {paraLines.map((pl, pIdx) => (
             <React.Fragment key={pIdx}>
               {pIdx > 0 && <br />}
-              {renderInlineMarkdown(pl)}
+              {renderInlineMarkdown(pl, onCitationClick)}
             </React.Fragment>
           ))}
         </div>
