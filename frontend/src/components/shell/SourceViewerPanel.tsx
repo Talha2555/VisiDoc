@@ -42,6 +42,45 @@ interface SourceViewerPanelProps {
   comparisonDocuments?: DocumentItem[];
 }
 
+/**
+ * Hardened page number resolution from active citation payload or label.
+ */
+export const resolvePageNumber = (cit: any, fallback: number = 1): number => {
+  if (!cit) return fallback;
+
+  // 1. Direct numeric properties
+  if (typeof cit.page_number === "number" && !isNaN(cit.page_number) && cit.page_number > 0) return cit.page_number;
+  if (typeof cit.page === "number" && !isNaN(cit.page) && cit.page > 0) return cit.page;
+  if (typeof cit.pageNumber === "number" && !isNaN(cit.pageNumber) && cit.pageNumber > 0) return cit.pageNumber;
+
+  // 2. String properties ("12", "Pg. 12", "[Pg. 12]", "[12]", "Attention.pdf, Pg. 12", "Doc, 12")
+  const candidates = [cit.page_number, cit.page, cit.pageNumber, cit.citation, cit.label];
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      // First check for explicit pg / page match or comma-page pattern: e.g. "Pg. 12", "page 12", ", 12", "[12]"
+      const explicitMatch = candidate.match(/(?:pg\.?|page|pages)\s*(\d+)|\,\s*(?:pg\.?|page)?\s*(\d+)|\[\s*(\d+)\s*\]/i);
+      if (explicitMatch) {
+        const numStr = explicitMatch[1] || explicitMatch[2] || explicitMatch[3];
+        if (numStr) {
+          const parsed = parseInt(numStr, 10);
+          if (!isNaN(parsed) && parsed > 0) return parsed;
+        }
+      }
+
+      // If candidate is a pure number or contains digits (and is not a timestamp like "01:23")
+      if (!candidate.includes(":")) {
+        const anyDigits = candidate.match(/\b\d+\b/) || candidate.match(/\d+/);
+        if (anyDigits) {
+          const parsed = parseInt(anyDigits[0], 10);
+          if (!isNaN(parsed) && parsed > 0) return parsed;
+        }
+      }
+    }
+  }
+
+  return fallback;
+};
+
 export function SourceViewerPanel({
   activeCitation,
   isOpen,
@@ -78,20 +117,11 @@ export function SourceViewerPanel({
 
   // Extract page number from citation or fallback to Page 1 for PDFs
   const pageNum = React.useMemo(() => {
-    if (activeCitation) {
-      if (activeCitation.pageNumber) {
-        const match = activeCitation.pageNumber.match(/\d+/);
-        if (match) return parseInt(match[0], 10);
-      }
-      const match = activeCitation.label?.match(/pg\.?\s*(\d+)|page\s*(\d+)|\[(\d+)\]/i);
-      if (match) return parseInt(match[1] || match[2] || match[3], 10);
+    if (effectiveModality === "video" || effectiveModality === "audio") {
+      return null;
     }
-    // Fallback: Default to Page 1 for PDF documents
-    if (effectiveDocId && effectiveModality !== "video" && effectiveModality !== "audio") {
-      return 1;
-    }
-    return null;
-  }, [activeCitation, effectiveDocId, effectiveModality]);
+    return resolvePageNumber(activeCitation, 1);
+  }, [activeCitation, effectiveModality]);
 
   const isPdfCitation = effectiveModality !== "video" && effectiveModality !== "audio" && (pageNum !== null || !activeCitation?.timestamp);
 

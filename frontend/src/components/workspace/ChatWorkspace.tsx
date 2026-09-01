@@ -307,9 +307,19 @@ export function ChatWorkspace({
     let targetDocFilename = primaryDoc?.filename;
     let targetModality = primaryDoc?.modality;
 
-    const pageMatch = citation.match(/(?:pg\.?|page|pages)\s*(\d+)|\,\s*(?:pg\.?|page)?\s*(\d+)|\[\s*(\d+)\s*\]/i);
+    // Robust Page number extraction from citation string (e.g. "[12]", "12", "Pg. 12", "Doc, Pg. 12", "Doc, 12")
+    const explicitPageMatch = citation.match(/(?:pg\.?|page|pages)\s*(\d+)|\,\s*(?:pg\.?|page)?\s*(\d+)|\[\s*(\d+)\s*\]/i);
     const tsMatch = citation.match(/\b(\d{1,2}:\d{2})\b/);
-    const citPageNum = pageMatch ? (pageMatch[1] || pageMatch[2] || pageMatch[3]) : null;
+
+    let citPageNum: string | null = null;
+    if (explicitPageMatch) {
+      citPageNum = explicitPageMatch[1] || explicitPageMatch[2] || explicitPageMatch[3];
+    } else if (!tsMatch) {
+      const digitMatch = citation.match(/\b\d+\b/) || citation.match(/\d+/);
+      if (digitMatch) {
+        citPageNum = digitMatch[0];
+      }
+    }
     const citTs = tsMatch ? tsMatch[1] : null;
 
     const rawCitTitle = citation.split(",")[0].replace(/[\[\]]/g, "").trim();
@@ -435,7 +445,7 @@ export function ChatWorkspace({
       {
         label: cleanLabel,
         contextText,
-        pageNumber: pageMatch ? (pageMatch[1] || pageMatch[2] || pageMatch[3]) : undefined,
+        pageNumber: citPageNum || undefined,
         timestamp: tsMatch ? tsMatch[1] : undefined,
         messageId,
         documentId: targetDocId,
