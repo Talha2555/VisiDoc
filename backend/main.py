@@ -63,6 +63,22 @@ async def lifespan(app: FastAPI):
             ) THEN
                 ALTER TABLE documents ADD COLUMN error_details TEXT;
             END IF;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns 
+                WHERE table_name = 'documents' AND column_name = 'share_token'
+            ) THEN
+                ALTER TABLE documents ADD COLUMN share_token VARCHAR;
+                CREATE UNIQUE INDEX IF NOT EXISTS ix_documents_share_token ON documents(share_token);
+            END IF;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns 
+                WHERE table_name = 'chat_history' AND column_name = 'share_token'
+            ) THEN
+                ALTER TABLE chat_history ADD COLUMN share_token VARCHAR;
+                CREATE INDEX IF NOT EXISTS ix_chat_history_share_token ON chat_history(share_token);
+            END IF;
         END $$;
         """
         await conn.execute(text(migration_sql))

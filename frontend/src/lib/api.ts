@@ -277,7 +277,65 @@ class ApiClient {
     }
     return await res.blob();
   }
+
+  async shareConversation(sessionId: string): Promise<{ share_token: string; share_url: string }> {
+    const res = await fetch(`${API_BASE_URL}/api/chat/${sessionId}/share`, {
+      method: "POST",
+      headers: this.getHeaders(),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "Failed to generate share link" }));
+      throw new Error(err.detail || "Failed to generate share link.");
+    }
+    return res.json();
+  }
+
+  async getSharedConversation(shareToken: string): Promise<SharedConversationData> {
+    const res = await fetch(`${API_BASE_URL}/api/chat/shared/${shareToken}`, {
+      method: "GET",
+      headers: { "Content-Type": "application/json" },
+    });
+
+    if (!res.ok) {
+      if (res.status === 404) {
+        throw new Error("Shared conversation not found or link has expired.");
+      }
+      const err = await res.json().catch(() => ({ detail: "Failed to load shared conversation" }));
+      throw new Error(err.detail || "Failed to load shared conversation.");
+    }
+
+    const data = await res.json();
+    return {
+      share_token: data.share_token,
+      documents: data.documents || [],
+      messages: (data.messages || []).map((msg: { id: string; role: "user" | "ai"; content: string; citations?: string[]; created_at?: string | null }) => ({
+        id: msg.id,
+        role: msg.role,
+        content: msg.content,
+        citations: msg.citations || [],
+        retrieved_contexts: [],
+        timestamp: msg.created_at
+          ? new Date(msg.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+          : "",
+      })),
+      created_at: data.created_at,
+    };
+  }
 }
 
+export interface SharedDocumentItem {
+  id: string;
+  filename: string;
+  modality?: string;
+}
+
+export interface SharedConversationData {
+  share_token: string;
+  documents: SharedDocumentItem[];
+  messages: ChatMessage[];
+  created_at?: string | null;
+}
 
 export const api = new ApiClient();
+

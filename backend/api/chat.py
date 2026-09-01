@@ -668,3 +668,188 @@ async def get_chat_history(
 
     return messages
 
+
+class ShareConversationResponse(BaseModel):
+    share_token: str
+    share_url: str
+
+
+class SharedDocumentMetadata(BaseModel):
+    id: str
+    filename: str
+    modality: str | None = "pdf"
+
+
+class SharedConversationResponse(BaseModel):
+    share_token: str
+    documents: list[SharedDocumentMetadata] = []
+    messages: list[ChatHistoryMessage] = []
+    created_at: str | None = None
+
+
+@router.post("/{session_id}/share", response_model=ShareConversationResponse)
+async def share_conversation(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Generate a secure URL-safe share token for a chat conversation session.
+    """
+    import secrets
+
+    token = secrets.token_urlsafe(16)
+    clean_session_id = session_id.strip()
+
+    if clean_session_id.startswith("multi:"):
+        raw_ids = clean_session_id.replace("multi:", "").split("+")
+    elif clean_session_id.startswith("comp-"):
+        raw_ids = clean_session_id.replace("comp-", "").split("+")
+    elif "," in clean_session_id:
+        raw_ids = clean_session_id.split(",")
+    elif "+" in clean_session_id:
+        raw_ids = clean_session_id.split("+")
+    else:
+        raw_ids = [clean_session_id]
+
+    raw_ids = [i.strip() for i in raw_ids if i.strip()]
+    sorted_ids = sorted(raw_ids)
+
+    if len(sorted_ids) > 1:
+        session_key = f"multi:{'+'.join(sorted_ids)}"
+        result = await db.execute(
+            select(ChatHistory).where(
+                ChatHistory.user_id == current_user.id,
+                ChatHistory.session_key == session_key
+            )
+        )
+        history_rows = result.scalars().all()
+        for row in history_rows:
+            row.share_token = token
+    else:
+        doc_id_str = sorted_ids[0]
+        try:
+            doc_uuid = uuid.UUID(doc_id_str)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid session or document ID")
+
+        doc_res = await db.execute(
+            select(Document).where(Document.id == doc_uuid, Document.user_id == current_user.id)
+        )
+        doc = doc_res.scalar_one_or_none()
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found or unauthorized")
+
+        doc.share_token = token
+
+        result = await db.execute(
+            select(ChatHistory).where(
+                ChatHistory.user_id == current_user.id,
+                (ChatHistory.session_key == str(doc_uuid)) | ((ChatHistory.document_id == doc_uuid) & (ChatHistory.session_key == None))
+            )
+        )
+        history_rows = result.scalars().all()
+        for row in history_rows:
+            row.share_token = token
+
+    await db.commit()
+
+    return ShareConversationResponse(
+        share_token=token,
+        share_url=f"/share/{token}"
+    )
+
+
+@router.get("/shared/{share_token}", response_model=SharedConversationResponse)
+async def get_shared_conversation(
+    share_token: str,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Public unauthenticated endpoint to retrieve a shared conversation by token.
+    """
+    import re
+
+    hist_res = await db.execute(
+        select(ChatHistory)
+        .where(ChatHistory.share_token == share_token)
+        .order_by(ChatHistory.created_at.asc())
+    )
+    rows = hist_res.scalars().all()
+
+    doc_ids_set = set()
+    for r in rows:
+        if r.document_id:
+            doc_ids_set.add(r.document_id)
+
+    doc_res = await db.execute(
+        select(Document).where(Document.share_token == share_token)
+    )
+    matching_doc = doc_res.scalar_one_or_none()
+    if matching_doc:
+        doc_ids_set.add(matching_doc.id)
+        if not rows:
+            hist_res2 = await db.execute(
+                select(ChatHistory)
+                .where(
+                    (ChatHistory.session_key == str(matching_doc.id)) | 
+                    ((ChatHistory.document_id == matching_doc.id) & (ChatHistory.session_key == None))
+                )
+                .order_by(ChatHistory.created_at.asc())
+            )
+            rows = hist_res2.scalars().all()
+
+    if not rows and not matching_doc:
+        raise HTTPException(status_code=404, detail="Shared conversation not found or expired")
+
+    doc_metadata_list = []
+    if doc_ids_set:
+        docs_res = await db.execute(
+            select(Document).where(Document.id.in_(list(doc_ids_set)))
+        )
+        found_docs = docs_res.scalars().all()
+        for d in found_docs:
+            doc_metadata_list.append(
+                SharedDocumentMetadata(
+                    id=str(d.id),
+                    filename=d.filename,
+                    modality=d.modality or "pdf"
+                )
+            )
+
+    messages = []
+    for r in rows:
+        citations = []
+        if r.role == "ai":
+            raw_cits = re.findall(
+                r'\[([^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3})\]|\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
+                r.message,
+                flags=re.IGNORECASE
+            )
+            seen = set()
+            for full_m, pg_match, ts_match in raw_cits:
+                val = full_m or pg_match or ts_match
+                if val and val not in seen:
+                    seen.add(val)
+                    citations.append(val)
+
+        messages.append(
+            ChatHistoryMessage(
+                id=str(r.id),
+                role=r.role,
+                content=r.message,
+                citations=citations,
+                created_at=r.created_at.isoformat() if r.created_at else None
+            )
+        )
+
+    earliest_created = rows[0].created_at.isoformat() if rows and rows[0].created_at else None
+
+    return SharedConversationResponse(
+        share_token=share_token,
+        documents=doc_metadata_list,
+        messages=messages,
+        created_at=earliest_created
+    )
+
+

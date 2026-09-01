@@ -28,6 +28,7 @@ class Document(Base):
     status = Column(String, default="uploaded") # e.g. uploaded, processing, ready, partial, failed
     error_details = Column(Text, nullable=True) # JSON array of failure reasons
     suggested_queries = Column(Text, nullable=True) # JSON list of 3 document-specific questions
+    share_token = Column(String, unique=True, index=True, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     
@@ -52,6 +53,7 @@ class ChatHistory(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
     document_id = Column(UUID(as_uuid=True), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
     session_key = Column(String, index=True, nullable=True) # e.g. 'multi:doc1_id+doc2_id' for comparison sessions
+    share_token = Column(String, index=True, nullable=True)
     message = Column(Text, nullable=False)
     role = Column(String, nullable=False) # 'user' or 'ai'
     created_at = Column(DateTime, default=datetime.utcnow)

@@ -13,6 +13,9 @@ import {
   ShieldCheck,
   ChevronRight,
   RefreshCw,
+  Share2,
+  Check,
+  Loader2,
 } from "lucide-react";
 import { api, ChatMessage, DocumentItem, DocumentStatusResponse } from "@/lib/api";
 import { ActiveCitation } from "@/components/shell/SourceViewerPanel";
@@ -50,6 +53,40 @@ export function ChatWorkspace({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState("");
   const [isSending, setIsSending] = useState(false);
+
+  // Share session state
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareSuccess, setShareSuccess] = useState<string | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
+
+  const handleShareSession = async () => {
+    const sessionId = isComparison
+      ? comparisonDocuments.map((d) => d.id).sort().join("+")
+      : primaryDoc?.id;
+    if (!sessionId || isSharing) return;
+
+    setIsSharing(true);
+    setShareError(null);
+    setShareSuccess(null);
+    try {
+      const res = await api.shareConversation(sessionId);
+      const fullUrl = `${window.location.origin}${res.share_url}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(fullUrl);
+        setShareSuccess("Link copied to clipboard!");
+      } else {
+        // Fallback
+        setShareSuccess(`Shared link created: ${res.share_url}`);
+      }
+      setTimeout(() => setShareSuccess(null), 3500);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to generate share link";
+      setShareError(msg);
+      setTimeout(() => setShareError(null), 4000);
+    } finally {
+      setIsSharing(false);
+    }
+  };
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -517,23 +554,58 @@ export function ChatWorkspace({
       >
         <div className="max-w-[760px] mx-auto flex flex-col gap-6 md:gap-8">
           {/* Session Banner */}
-          <div className="border-b border-fog pb-5 text-center flex flex-col items-center gap-1.5">
-            <p className="font-mono text-xs text-ink-muted">
-              {isComparison ? (
-                <>
-                  Comparison session active across{" "}
-                  <span className="font-semibold text-ink">
-                    {comparisonDocuments.map((d) => d.filename).join(" & ")}
-                  </span>
-                  .
-                </>
-              ) : (
-                <>
-                  Research session active. Multi-vector index engaged for{" "}
-                  <span className="font-semibold text-ink">{primaryDoc?.filename}</span>.
-                </>
-              )}
-            </p>
+          <div className="border-b border-fog pb-4 text-center flex flex-col items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 w-full">
+              <p className="font-mono text-xs text-ink-muted text-left">
+                {isComparison ? (
+                  <>
+                    Comparison session active across{" "}
+                    <span className="font-semibold text-ink">
+                      {comparisonDocuments.map((d) => d.filename).join(" & ")}
+                    </span>
+                    .
+                  </>
+                ) : (
+                  <>
+                    Research session active. Multi-vector index engaged for{" "}
+                    <span className="font-semibold text-ink">{primaryDoc?.filename}</span>.
+                  </>
+                )}
+              </p>
+
+              {/* Share Conversation Action */}
+              <button
+                type="button"
+                onClick={handleShareSession}
+                disabled={isSharing}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white hover:bg-cotton border border-fog hover:border-lens-teal text-xs font-mono text-ink transition-all cursor-pointer shadow-2xs active:scale-95 disabled:opacity-50 shrink-0"
+                title="Generate shareable read-only link for this conversation"
+              >
+                {shareSuccess ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-status-ready" />
+                    <span className="text-status-ready font-semibold">{shareSuccess}</span>
+                  </>
+                ) : isSharing ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-lens-teal" />
+                    <span>Generating...</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="w-3.5 h-3.5 text-lens-teal" />
+                    <span>Share Link</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {shareError && (
+              <div className="p-2 text-xs font-mono text-status-failed bg-red-50 border border-red-200 rounded w-full text-center">
+                {shareError}
+              </div>
+            )}
+
             {isComparison && comparisonDocuments.length >= 3 && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cotton-subtle border border-fog text-[10px] font-mono text-ink-muted">
                 Context budget: ~{Math.max(2, Math.floor(8 / comparisonDocuments.length))} chunks per document
