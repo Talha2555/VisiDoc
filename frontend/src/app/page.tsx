@@ -275,6 +275,37 @@ export default function UnifiedShellPage() {
     }
   };
 
+  // Citation selection handler with explicit openViewer flag to protect mobile responsive chat view
+  const handleCitationSelect = useCallback((cit: ActiveCitation | null, openViewer?: boolean) => {
+    if (!cit || !cit.contextText || cit.contextText.trim() === "" || !cit.label) {
+      setActiveCitation(null);
+      return;
+    }
+    setActiveCitation(cit);
+    
+    // Explicit user action opens viewer on all devices
+    if (openViewer === true) {
+      setIsSourceViewerOpen(true);
+    } else if (openViewer === false) {
+      // Programmatic auto-selection does not open viewer on mobile/tablets (< 1024px)
+      if (typeof window !== "undefined" && window.innerWidth >= 1280) {
+        setIsSourceViewerOpen(true);
+      }
+    } else {
+      // Default: open only on desktop
+      if (typeof window !== "undefined" && window.innerWidth >= 1024) {
+        setIsSourceViewerOpen(true);
+      }
+    }
+  }, []);
+
+  const handleMessageSent = useCallback(() => {
+    // When a user submits a query on mobile, always keep focus on the ChatWorkspace
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setIsSourceViewerOpen(false);
+    }
+  }, []);
+
   if (authLoading) {
     return (
       <div className="min-h-screen bg-cotton flex items-center justify-center">
@@ -333,28 +364,16 @@ export default function UnifiedShellPage() {
             <ChatWorkspace
               key={`comp-${comparisonDocs.map((d) => d.id).sort().join("+")}`}
               comparisonDocuments={comparisonDocs}
-              onSelectCitation={(cit) => {
-                if (!cit || !cit.contextText || cit.contextText.trim() === "" || !cit.label) {
-                  setActiveCitation(null);
-                  return;
-                }
-                setActiveCitation(cit);
-                setIsSourceViewerOpen(true);
-              }}
+              onSelectCitation={handleCitationSelect}
+              onMessageSent={handleMessageSent}
               activeCitation={activeCitation}
             />
           ) : activeDoc ? (
             <ChatWorkspace
               key={activeDoc.id}
               document={activeDoc}
-              onSelectCitation={(cit) => {
-                if (!cit || !cit.contextText || cit.contextText.trim() === "" || !cit.label) {
-                  setActiveCitation(null);
-                  return;
-                }
-                setActiveCitation(cit);
-                setIsSourceViewerOpen(true);
-              }}
+              onSelectCitation={handleCitationSelect}
+              onMessageSent={handleMessageSent}
               activeCitation={activeCitation}
             />
           ) : (

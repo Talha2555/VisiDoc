@@ -540,7 +540,7 @@ export function DocumentSidebar({
                   )}
 
                   {/* Actions & Status Indicator */}
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-0.5 lg:gap-1.5 shrink-0">
                     {getStatusIndicator(doc.status, doc.id, doc.error_details)}
 
                     {/* Retry Button if Failed or Partial */}
@@ -552,31 +552,31 @@ export function DocumentSidebar({
                         }}
                         disabled={isRetrying}
                         title={doc.status === "partial" ? "Retry Full Ingestion" : "Retry Ingestion"}
-                        className="p-1 text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded transition-colors"
+                        className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded transition-colors cursor-pointer active:scale-95"
                       >
-                        <RotateCw className={`w-3 h-3 ${isRetrying ? "animate-spin" : ""}`} />
+                        <RotateCw className={`w-3.5 h-3.5 lg:w-3 lg:h-3 ${isRetrying ? "animate-spin" : ""}`} />
                       </button>
                     )}
 
-                    {/* Rename Action Button */}
+                    {/* Rename Action Button - 44px min touch target on mobile, hover-revealed on desktop */}
                     <button
                       onClick={(e) => handleStartEditing(e, doc)}
                       title="Rename document"
-                      className="p-1 text-ink-faint hover:text-lens-teal hover:bg-lens-teal-light rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-ink-muted lg:text-ink-faint hover:text-lens-teal hover:bg-lens-teal-light rounded transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 focus:opacity-100 cursor-pointer active:scale-95"
                     >
-                      <Pencil className="w-3 h-3" />
+                      <Pencil className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
                     </button>
 
-                    {/* Delete Action Button */}
+                    {/* Delete Action Button - 44px min touch target on mobile, hover-revealed on desktop */}
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
                         onDeleteDoc(doc);
                       }}
                       title="Delete document"
-                      className="p-1 text-ink-faint hover:text-status-failed hover:bg-red-50 rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-ink-muted lg:text-ink-faint hover:text-status-failed hover:bg-red-50 rounded transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 focus:opacity-100 cursor-pointer active:scale-95"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
                     </button>
                   </div>
                 </div>

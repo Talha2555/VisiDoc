@@ -16,11 +16,13 @@ import {
 } from "lucide-react";
 import { api, ChatMessage, DocumentItem, DocumentStatusResponse } from "@/lib/api";
 import { ActiveCitation } from "@/components/shell/SourceViewerPanel";
+import { MarkdownRenderer } from "@/components/workspace/MarkdownRenderer";
 
 interface ChatWorkspaceProps {
   document?: DocumentItem | null;
   comparisonDocuments?: DocumentItem[];
-  onSelectCitation: (citation: ActiveCitation) => void;
+  onSelectCitation: (citation: ActiveCitation, openViewer?: boolean) => void;
+  onMessageSent?: () => void;
   activeCitation: ActiveCitation | null;
 }
 
@@ -28,6 +30,7 @@ export function ChatWorkspace({
   document,
   comparisonDocuments = [],
   onSelectCitation,
+  onMessageSent,
   activeCitation,
 }: ChatWorkspaceProps) {
   const isComparison = comparisonDocuments.length > 1;
@@ -85,7 +88,7 @@ export function ChatWorkspace({
               if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
                 const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
                 if (validCit) {
-                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts);
+                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts, false);
                 }
               }
             }
@@ -116,7 +119,7 @@ export function ChatWorkspace({
               if (lastAiMsgWithCits && lastAiMsgWithCits.citations) {
                 const validCit = lastAiMsgWithCits.citations.find((c) => c && c.trim().length > 0);
                 if (validCit) {
-                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts);
+                  handleCitationClick(validCit, lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts, false);
                 }
               }
             }
@@ -185,7 +188,8 @@ export function ChatWorkspace({
   const handleCitationClick = (
     citation: string,
     messageId: string,
-    retrievedContexts?: string[]
+    retrievedContexts?: string[],
+    openViewer?: boolean
   ) => {
     if (!citation || !citation.trim()) return;
     const contexts = (retrievedContexts || []).filter((c) => c && c.trim().length > 0);
@@ -323,21 +327,28 @@ export function ChatWorkspace({
     const isTimestamp = !!tsMatch;
     const cleanLabel = citation;
 
-    onSelectCitation({
-      label: cleanLabel,
-      contextText,
-      pageNumber: pageMatch ? (pageMatch[1] || pageMatch[2] || pageMatch[3]) : undefined,
-      timestamp: tsMatch ? tsMatch[1] : undefined,
-      messageId,
-      documentId: targetDocId,
-      documentFilename: targetDocFilename,
-      docModality: targetModality,
-    });
+    onSelectCitation(
+      {
+        label: cleanLabel,
+        contextText,
+        pageNumber: pageMatch ? (pageMatch[1] || pageMatch[2] || pageMatch[3]) : undefined,
+        timestamp: tsMatch ? tsMatch[1] : undefined,
+        messageId,
+        documentId: targetDocId,
+        documentFilename: targetDocFilename,
+        docModality: targetModality,
+      },
+      openViewer
+    );
   };
 
   const handleSendMessage = async (queryToSend?: string) => {
     const query = (queryToSend || inputValue).trim();
     if (!query || isSending || detailsError) return;
+
+    if (onMessageSent) {
+      onMessageSent();
+    }
 
     setInputValue("");
     if (textareaRef.current) {
@@ -375,12 +386,13 @@ export function ChatWorkspace({
 
       setMessages((prev) => [...prev, newAiMsg]);
 
-      // Automatically select first citation ONLY if valid citations are present
+      // Automatically select first citation in state without forcing open mobile full-screen overlay
       if (validCitations.length > 0) {
         handleCitationClick(
           validCitations[0],
           aiMessageId,
-          response.retrieved_contexts
+          response.retrieved_contexts,
+          false
         );
       }
     } catch (err: unknown) {
@@ -637,9 +649,7 @@ export function ChatWorkspace({
                         </div>
                       </div>
                     ) : (
-                      <div className="font-sans text-sm md:text-base text-ink leading-relaxed whitespace-pre-wrap">
-                        {msg.content}
-                      </div>
+                      <MarkdownRenderer content={msg.content} className="text-sm md:text-base text-ink leading-relaxed" />
                     )}
 
                     {/* Citation Chips */}
@@ -689,7 +699,7 @@ export function ChatWorkspace({
                             <button
                               key={idx}
                               onClick={() =>
-                                handleCitationClick(cit, msg.id, msg.retrieved_contexts)
+                                handleCitationClick(cit, msg.id, msg.retrieved_contexts, true)
                               }
                               className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-sm border transition-all active:scale-95 cursor-pointer shadow-2xs ${chipColorStyle}`}
                               title={`Inspect source for ${cit}`}
