@@ -71,8 +71,9 @@ export function DocumentSidebar({
   const [editingExt, setEditingExt] = useState("");
   const [isRenaming, setIsRenaming] = useState(false);
 
-  const handleStartEditing = (e: React.MouseEvent, doc: DocumentItem) => {
+  const handleStartEditing = (e: React.SyntheticEvent, doc: DocumentItem) => {
     e.stopPropagation();
+    e.preventDefault();
     setEditingDocId(doc.id);
     const lastDotIdx = doc.filename.lastIndexOf(".");
     if (lastDotIdx > 0) {
@@ -84,6 +85,16 @@ export function DocumentSidebar({
       setEditingExt(defaultExt);
     }
   };
+
+  // Reset editing and dropdown states when the sidebar is collapsed/closed
+  React.useEffect(() => {
+    if (!isOpen) {
+      setEditingDocId(null);
+      setEditValue("");
+      setEditingExt("");
+      setIsDropdownOpen(false);
+    }
+  }, [isOpen]);
 
   const handleSaveRename = async (docId: string) => {
     const trimmed = editValue.trim();
@@ -479,7 +490,12 @@ export function DocumentSidebar({
                   {editingDocId === doc.id ? (
                     <div
                       className="flex items-center gap-1.5 flex-1 min-w-0 pr-1"
-                      onClick={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
                     >
                       {getModalityIcon(doc)}
                       <div className="flex items-center flex-1 min-w-0 bg-white border border-lens-teal rounded px-1.5 py-0.5 shadow-xs">
@@ -487,6 +503,14 @@ export function DocumentSidebar({
                           type="text"
                           value={editValue}
                           onChange={(e) => setEditValue(e.target.value)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onFocus={(e) => {
+                            e.stopPropagation();
+                          }}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
                               e.preventDefault();
@@ -546,10 +570,14 @@ export function DocumentSidebar({
                     {/* Retry Button if Failed or Partial */}
                     {(doc.status === "failed" || doc.status === "partial") && (
                       <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          e.preventDefault();
                           onRetryDoc(doc.id);
                         }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
                         disabled={isRetrying}
                         title={doc.status === "partial" ? "Retry Full Ingestion" : "Retry Ingestion"}
                         className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded transition-colors cursor-pointer active:scale-95"
@@ -560,7 +588,14 @@ export function DocumentSidebar({
 
                     {/* Rename Action Button - 44px min touch target on mobile, hover-revealed on desktop */}
                     <button
-                      onClick={(e) => handleStartEditing(e, doc)}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleStartEditing(e, doc);
+                      }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
                       title="Rename document"
                       className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-ink-muted lg:text-ink-faint hover:text-lens-teal hover:bg-lens-teal-light rounded transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 focus:opacity-100 cursor-pointer active:scale-95"
                     >
@@ -569,10 +604,14 @@ export function DocumentSidebar({
 
                     {/* Delete Action Button - 44px min touch target on mobile, hover-revealed on desktop */}
                     <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        e.preventDefault();
                         onDeleteDoc(doc);
                       }}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
                       title="Delete document"
                       className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-ink-muted lg:text-ink-faint hover:text-status-failed hover:bg-red-50 rounded transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 focus:opacity-100 cursor-pointer active:scale-95"
                     >

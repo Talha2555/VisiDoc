@@ -60,7 +60,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   const isComparison = comparisonDocs.length > 1;
   return (
-    <header className="h-14 border-b border-fog bg-white flex items-center justify-between px-2.5 sm:px-4 md:px-5 shrink-0 z-30 shadow-xs">
+    <header className="h-14 border-b border-fog bg-white flex items-center justify-between px-2.5 sm:px-4 md:px-5 shrink-0 z-50 shadow-xs">
       {/* Left Branding & Sidebar Toggle */}
       <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
         <button

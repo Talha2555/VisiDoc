@@ -34,18 +34,31 @@ export default function UnifiedShellPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [retryingDocId, setRetryingDocId] = useState<string | null>(null);
 
-  // Auto-collapse sidebar and source viewer on mobile/tablet viewports
+  // Auto-collapse sidebar and source viewer on mobile/tablet viewports (width transitions only)
   useEffect(() => {
     if (typeof window !== "undefined") {
+      let prevWidth = window.innerWidth;
+
+      // Initial check on mount
+      if (window.innerWidth < 1024) {
+        setIsSidebarOpen(false);
+        setIsSourceViewerOpen(false);
+      } else {
+        setIsSidebarOpen(true);
+      }
+
       const handleResize = () => {
-        if (window.innerWidth < 1024) {
+        const currentWidth = window.innerWidth;
+        // Only collapse or open when crossing the 1024px breakpoint, not when mobile virtual keyboard changes height
+        if (prevWidth >= 1024 && currentWidth < 1024) {
           setIsSidebarOpen(false);
           setIsSourceViewerOpen(false);
-        } else {
+        } else if (prevWidth < 1024 && currentWidth >= 1024) {
           setIsSidebarOpen(true);
         }
+        prevWidth = currentWidth;
       };
-      handleResize();
+
       window.addEventListener("resize", handleResize);
       return () => window.removeEventListener("resize", handleResize);
     }
