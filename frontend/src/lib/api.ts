@@ -294,7 +294,7 @@ class ApiClient {
   async getSharedConversation(shareToken: string): Promise<SharedConversationData> {
     const res = await fetch(`${API_BASE_URL}/api/chat/shared/${shareToken}`, {
       method: "GET",
-      headers: { "Content-Type": "application/json" },
+      headers: this.getHeaders(),
     });
 
     if (!res.ok) {

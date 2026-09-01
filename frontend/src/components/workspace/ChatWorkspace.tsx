@@ -573,28 +573,28 @@ export function ChatWorkspace({
                 )}
               </p>
 
-              {/* Share Conversation Action */}
+              {/* Share Conversation Action - Icon-only on mobile, icon + text on desktop */}
               <button
                 type="button"
                 onClick={handleShareSession}
                 disabled={isSharing}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white hover:bg-cotton border border-fog hover:border-lens-teal text-xs font-mono text-ink transition-all cursor-pointer shadow-2xs active:scale-95 disabled:opacity-50 shrink-0"
-                title="Generate shareable read-only link for this conversation"
+                className="inline-flex items-center gap-1.5 p-2 lg:px-2.5 lg:py-1 min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 justify-center rounded bg-white hover:bg-cotton border border-fog hover:border-lens-teal text-xs font-mono text-ink transition-all cursor-pointer shadow-2xs active:scale-95 disabled:opacity-50 shrink-0"
+                title="Generate shareable read-only snapshot for this conversation"
               >
                 {shareSuccess ? (
                   <>
-                    <Check className="w-3.5 h-3.5 text-status-ready" />
-                    <span className="text-status-ready font-semibold">{shareSuccess}</span>
+                    <Check className="w-3.5 h-3.5 text-status-ready shrink-0" />
+                    <span className="hidden lg:inline text-status-ready font-semibold">{shareSuccess}</span>
                   </>
                 ) : isSharing ? (
                   <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-lens-teal" />
-                    <span>Generating...</span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-lens-teal shrink-0" />
+                    <span className="hidden lg:inline">Generating...</span>
                   </>
                 ) : (
                   <>
-                    <Share2 className="w-3.5 h-3.5 text-lens-teal" />
-                    <span>Share Link</span>
+                    <Share2 className="w-3.5 h-3.5 text-lens-teal shrink-0" />
+                    <span className="hidden lg:inline">Share Link</span>
                   </>
                 )}
               </button>

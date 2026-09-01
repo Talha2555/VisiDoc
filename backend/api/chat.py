@@ -3,7 +3,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from backend.db.session import get_db
-from backend.db.models import User, Document, ChatHistory
+from backend.db.models import User, Document, ChatHistory, SharedSnapshot
 from backend.api.auth import get_current_user
 import logging
 import json
@@ -694,9 +694,11 @@ async def share_conversation(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Generate a secure URL-safe share token for a chat conversation session.
+    Generate a static, frozen snapshot of the chat conversation session in SharedSnapshot.
     """
     import secrets
+    import re
+    from datetime import datetime
 
     token = secrets.token_urlsafe(16)
     clean_session_id = session_id.strip()
@@ -715,110 +717,48 @@ async def share_conversation(
     raw_ids = [i.strip() for i in raw_ids if i.strip()]
     sorted_ids = sorted(raw_ids)
 
+    # 1. Fetch document metadata
+    doc_uuids = []
+    for d_id in sorted_ids:
+        try:
+            doc_uuids.append(uuid.UUID(d_id))
+        except ValueError:
+            pass
+
+    docs_res = await db.execute(
+        select(Document).where(Document.id.in_(doc_uuids), Document.user_id == current_user.id)
+    )
+    found_docs = docs_res.scalars().all()
+    if not found_docs:
+        raise HTTPException(status_code=404, detail="Documents not found or unauthorized")
+
+    # 2. Fetch current messages for this session
     if len(sorted_ids) > 1:
         session_key = f"multi:{'+'.join(sorted_ids)}"
         result = await db.execute(
-            select(ChatHistory).where(
+            select(ChatHistory)
+            .where(
                 ChatHistory.user_id == current_user.id,
                 ChatHistory.session_key == session_key
             )
+            .order_by(ChatHistory.created_at.asc())
         )
         history_rows = result.scalars().all()
-        for row in history_rows:
-            row.share_token = token
     else:
-        doc_id_str = sorted_ids[0]
-        try:
-            doc_uuid = uuid.UUID(doc_id_str)
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid session or document ID")
-
-        doc_res = await db.execute(
-            select(Document).where(Document.id == doc_uuid, Document.user_id == current_user.id)
-        )
-        doc = doc_res.scalar_one_or_none()
-        if not doc:
-            raise HTTPException(status_code=404, detail="Document not found or unauthorized")
-
-        doc.share_token = token
-
+        doc_uuid = doc_uuids[0]
         result = await db.execute(
-            select(ChatHistory).where(
+            select(ChatHistory)
+            .where(
                 ChatHistory.user_id == current_user.id,
                 (ChatHistory.session_key == str(doc_uuid)) | ((ChatHistory.document_id == doc_uuid) & (ChatHistory.session_key == None))
             )
+            .order_by(ChatHistory.created_at.asc())
         )
         history_rows = result.scalars().all()
-        for row in history_rows:
-            row.share_token = token
 
-    await db.commit()
-
-    return ShareConversationResponse(
-        share_token=token,
-        share_url=f"/share/{token}"
-    )
-
-
-@router.get("/shared/{share_token}", response_model=SharedConversationResponse)
-async def get_shared_conversation(
-    share_token: str,
-    db: AsyncSession = Depends(get_db)
-):
-    """
-    Public unauthenticated endpoint to retrieve a shared conversation by token.
-    """
-    import re
-
-    hist_res = await db.execute(
-        select(ChatHistory)
-        .where(ChatHistory.share_token == share_token)
-        .order_by(ChatHistory.created_at.asc())
-    )
-    rows = hist_res.scalars().all()
-
-    doc_ids_set = set()
-    for r in rows:
-        if r.document_id:
-            doc_ids_set.add(r.document_id)
-
-    doc_res = await db.execute(
-        select(Document).where(Document.share_token == share_token)
-    )
-    matching_doc = doc_res.scalar_one_or_none()
-    if matching_doc:
-        doc_ids_set.add(matching_doc.id)
-        if not rows:
-            hist_res2 = await db.execute(
-                select(ChatHistory)
-                .where(
-                    (ChatHistory.session_key == str(matching_doc.id)) | 
-                    ((ChatHistory.document_id == matching_doc.id) & (ChatHistory.session_key == None))
-                )
-                .order_by(ChatHistory.created_at.asc())
-            )
-            rows = hist_res2.scalars().all()
-
-    if not rows and not matching_doc:
-        raise HTTPException(status_code=404, detail="Shared conversation not found or expired")
-
-    doc_metadata_list = []
-    if doc_ids_set:
-        docs_res = await db.execute(
-            select(Document).where(Document.id.in_(list(doc_ids_set)))
-        )
-        found_docs = docs_res.scalars().all()
-        for d in found_docs:
-            doc_metadata_list.append(
-                SharedDocumentMetadata(
-                    id=str(d.id),
-                    filename=d.filename,
-                    modality=d.modality or "pdf"
-                )
-            )
-
-    messages = []
-    for r in rows:
+    # 3. Parse and freeze citations into static JSON payload
+    frozen_messages = []
+    for r in history_rows:
         citations = []
         if r.role == "ai":
             raw_cits = re.findall(
@@ -833,23 +773,76 @@ async def get_shared_conversation(
                     seen.add(val)
                     citations.append(val)
 
-        messages.append(
-            ChatHistoryMessage(
-                id=str(r.id),
-                role=r.role,
-                content=r.message,
-                citations=citations,
-                created_at=r.created_at.isoformat() if r.created_at else None
-            )
+        frozen_messages.append({
+            "id": str(r.id),
+            "role": r.role,
+            "content": r.message,
+            "citations": citations,
+            "created_at": r.created_at.isoformat() if r.created_at else None
+        })
+
+    frozen_documents = [
+        {
+            "id": str(d.id),
+            "filename": d.filename,
+            "modality": d.modality or "pdf"
+        }
+        for d in found_docs
+    ]
+
+    snapshot_payload = {
+        "documents": frozen_documents,
+        "messages": frozen_messages,
+        "created_at": datetime.utcnow().isoformat()
+    }
+
+    # 4. Save to SharedSnapshot table
+    new_snapshot = SharedSnapshot(
+        share_token=token,
+        owner_id=current_user.id,
+        original_session_id=clean_session_id,
+        snapshot_payload=snapshot_payload
+    )
+    db.add(new_snapshot)
+    await db.commit()
+
+    return ShareConversationResponse(
+        share_token=token,
+        share_url=f"/share/{token}"
+    )
+
+
+@router.get("/shared/{share_token}", response_model=SharedConversationResponse)
+async def get_shared_conversation(
+    share_token: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Authenticated endpoint to retrieve a frozen SharedSnapshot by token.
+    Only logged-in users are permitted to access shared conversation snapshots.
+    """
+    res = await db.execute(
+        select(SharedSnapshot).where(SharedSnapshot.share_token == share_token)
+    )
+    snapshot = res.scalar_one_or_none()
+
+    if not snapshot:
+        raise HTTPException(
+            status_code=404,
+            detail="Shared conversation snapshot not found or link has expired"
         )
 
-    earliest_created = rows[0].created_at.isoformat() if rows and rows[0].created_at else None
+    payload = snapshot.snapshot_payload or {}
+    documents_raw = payload.get("documents", [])
+    messages_raw = payload.get("messages", [])
 
     return SharedConversationResponse(
-        share_token=share_token,
-        documents=doc_metadata_list,
-        messages=messages,
-        created_at=earliest_created
+        share_token=snapshot.share_token,
+        documents=[SharedDocumentMetadata(**d) for d in documents_raw],
+        messages=[ChatHistoryMessage(**m) for m in messages_raw],
+        created_at=payload.get("created_at") or snapshot.created_at.isoformat()
     )
+
 
 

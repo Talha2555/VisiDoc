@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Sparkles,
@@ -15,12 +15,11 @@ import {
   AlertCircle,
   Loader2,
   ExternalLink,
-  Layers,
-  X,
   Copy,
   Check,
 } from "lucide-react";
-import { api, ChatMessage, SharedConversationData, SharedDocumentItem } from "@/lib/api";
+import { api, SharedConversationData } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { MarkdownRenderer } from "@/components/workspace/MarkdownRenderer";
 
 /** Concept 2: The Archival V Brand Logo Mark */
@@ -52,21 +51,24 @@ function getModalityIcon(modality?: string) {
 
 export default function SharedConversationPage() {
   const params = useParams();
+  const router = useRouter();
   const token = params?.token as string;
+  const { user, loading: authLoading } = useAuth();
 
   const [data, setData] = useState<SharedConversationData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Citation modal preview state
-  const [selectedCitation, setSelectedCitation] = useState<{
-    label: string;
-    docName: string;
-  } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
+  // Authentication check: redirect to /login if unauthenticated
   useEffect(() => {
-    if (!token) return;
+    if (!authLoading && !user) {
+      router.push(`/login?redirect=/share/${token}`);
+    }
+  }, [user, authLoading, router, token]);
+
+  useEffect(() => {
+    if (!token || authLoading || !user) return;
 
     let isMounted = true;
     setLoading(true);
@@ -91,7 +93,7 @@ export default function SharedConversationPage() {
     return () => {
       isMounted = false;
     };
-  }, [token]);
+  }, [token, user, authLoading]);
 
   const handleCopyShareLink = () => {
     if (typeof window !== "undefined") {
@@ -101,13 +103,13 @@ export default function SharedConversationPage() {
     }
   };
 
-  if (loading) {
+  if (authLoading || (loading && !error && user)) {
     return (
       <div className="min-h-screen bg-cotton flex items-center justify-center font-sans text-ink">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="w-8 h-8 text-lens-teal animate-spin" />
           <span className="font-mono text-xs text-ink-muted uppercase tracking-wider">
-            Loading shared conversation...
+            {authLoading ? "Verifying authentication..." : "Loading snapshot..."}
           </span>
         </div>
       </div>
@@ -123,17 +125,17 @@ export default function SharedConversationPage() {
           </div>
           <div>
             <h1 className="font-serif text-lg font-bold text-ink mb-1">
-              Conversation Unavailable
+              Conversation Snapshot Unavailable
             </h1>
             <p className="text-xs text-ink-muted leading-relaxed">
-              {error || "This shared conversation link is invalid or has expired."}
+              {error || "This shared conversation snapshot is invalid, expired, or access is restricted."}
             </p>
           </div>
           <Link
             href="/"
             className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs"
           >
-            <span>Return to VisiDoc Home</span>
+            <span>Return to VisiDoc Workspace</span>
           </Link>
         </div>
       </div>
@@ -175,7 +177,7 @@ export default function SharedConversationPage() {
           <button
             onClick={handleCopyShareLink}
             className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white hover:bg-cotton border border-fog text-xs font-mono text-ink transition-all cursor-pointer shadow-2xs active:scale-95"
-            title="Copy link to this shared session"
+            title="Copy link to this shared snapshot"
           >
             {copiedLink ? (
               <>
@@ -191,23 +193,23 @@ export default function SharedConversationPage() {
           </button>
 
           <Link
-            href="/login"
+            href="/"
             className="inline-flex items-center gap-1 px-3 py-1 bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs active:scale-95"
           >
-            <span>Open in VisiDoc</span>
+            <span>Workspace</span>
             <ExternalLink className="w-3 h-3 ml-0.5" />
           </Link>
         </div>
       </header>
 
-      {/* 2. Read-Only Notice Banner */}
+      {/* 2. Read-Only Static Snapshot Notice Banner */}
       <div className="bg-[#FAF4EB] border-b border-[#FDE68A] px-4 sm:px-6 py-2 flex items-center justify-between text-xs text-[#92400E]">
         <div className="max-w-[760px] mx-auto w-full flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#B45309] shrink-0" />
             <span className="font-mono text-[11px]">
-              <span className="font-bold uppercase tracking-wider">Shared Read-Only Transcript</span>
-              <span className="hidden sm:inline"> — Generated answers are verified and grounded in source citations.</span>
+              <span className="font-bold uppercase tracking-wider">Shared Read-Only Snapshot</span>
+              <span className="hidden sm:inline"> — Frozen transcript with static grounded citations.</span>
             </span>
           </div>
           {data.created_at && (
@@ -226,14 +228,14 @@ export default function SharedConversationPage() {
             <p className="font-mono text-xs text-ink-muted">
               {isComparison ? (
                 <>
-                  Comparison session across{" "}
+                  Snapshot comparison across{" "}
                   <span className="font-semibold text-ink">
                     {data.documents.map((d) => d.filename).join(" & ")}
                   </span>
                 </>
               ) : (
                 <>
-                  Research conversation for{" "}
+                  Snapshot conversation for{" "}
                   <span className="font-semibold text-ink">
                     {data.documents[0]?.filename}
                   </span>
@@ -245,7 +247,7 @@ export default function SharedConversationPage() {
           {/* Messages */}
           {data.messages.length === 0 ? (
             <div className="py-12 text-center font-mono text-xs text-ink-muted">
-              No conversation history in this session.
+              No conversation history in this snapshot.
             </div>
           ) : (
             data.messages.map((msg) => (
@@ -296,27 +298,27 @@ export default function SharedConversationPage() {
                         className="text-sm md:text-base text-ink leading-relaxed"
                       />
 
-                      {/* Grounded Citation Chips */}
+                      {/* Static Grounded Citation Badges - Non-interactive span elements */}
                       {msg.citations && msg.citations.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint mr-1">
+                          <span className="font-mono text-[10px] uppercase tracking-widest text-ink-faint mr-1 select-none">
                             Sources:
                           </span>
                           {msg.citations.map((cit, idx) => {
                             const isTimestamp = cit.includes(":");
                             return (
-                              <div
+                              <span
                                 key={idx}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm border border-lens-teal/40 bg-lens-teal-light text-lens-teal font-mono text-xs font-semibold shadow-2xs"
-                                title={`Referenced source ${cit}`}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm border border-lens-teal/30 bg-lens-teal-light/70 text-lens-teal font-mono text-xs font-semibold select-none cursor-default"
+                                title={`Referenced source citation ${cit}`}
                               >
                                 {isTimestamp ? (
-                                  <Clock className="w-3 h-3 shrink-0" />
+                                  <Clock className="w-3 h-3 shrink-0 opacity-80" />
                                 ) : (
-                                  <BookOpen className="w-3 h-3 shrink-0" />
+                                  <BookOpen className="w-3 h-3 shrink-0 opacity-80" />
                                 )}
                                 <span>[{cit}]</span>
-                              </div>
+                              </span>
                             );
                           })}
                         </div>
@@ -342,10 +344,10 @@ export default function SharedConversationPage() {
               </p>
             </div>
             <Link
-              href="/login"
+              href="/"
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-lens-teal hover:bg-lens-teal-dark text-white rounded text-xs font-medium transition-all shadow-xs"
             >
-              <span>Explore VisiDoc Workspace</span>
+              <span>Go to VisiDoc Workspace</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
           </div>
