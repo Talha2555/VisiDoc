@@ -554,50 +554,56 @@ export function ChatWorkspace({
       >
         <div className="max-w-[760px] mx-auto flex flex-col gap-6 md:gap-8">
           {/* Session Banner */}
-          <div className="border-b border-fog pb-4 text-center flex flex-col items-center gap-2">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 w-full">
-              <p className="font-mono text-xs text-ink-muted text-left">
-                {isComparison ? (
-                  <>
-                    Comparison session active across{" "}
-                    <span className="font-semibold text-ink">
-                      {comparisonDocuments.map((d) => d.filename).join(" & ")}
-                    </span>
-                    .
-                  </>
-                ) : (
-                  <>
-                    Research session active. Multi-vector index engaged for{" "}
-                    <span className="font-semibold text-ink">{primaryDoc?.filename}</span>.
-                  </>
-                )}
-              </p>
+          <div className="border-b border-fog pb-3.5 flex flex-col gap-2 w-full">
+            <div className="flex flex-row items-center justify-between w-full gap-3">
+              {/* Document Title & Session Info - Truncated on left */}
+              <div className="flex items-center gap-2 overflow-hidden flex-1 min-w-0">
+                <p className="font-mono text-xs text-ink-muted truncate">
+                  {isComparison ? (
+                    <>
+                      Comparison across{" "}
+                      <span className="font-semibold text-ink">
+                        {comparisonDocuments.map((d) => d.filename).join(" & ")}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      Research session:{" "}
+                      <span className="font-semibold text-ink truncate">
+                        {primaryDoc?.filename || "Document"}
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
 
-              {/* Share Conversation Action - Icon-only on mobile, icon + text on desktop */}
-              <button
-                type="button"
-                onClick={handleShareSession}
-                disabled={isSharing}
-                className="inline-flex items-center gap-1.5 p-2 lg:px-2.5 lg:py-1 min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 justify-center rounded bg-white hover:bg-cotton border border-fog hover:border-lens-teal text-xs font-mono text-ink transition-all cursor-pointer shadow-2xs active:scale-95 disabled:opacity-50 shrink-0"
-                title="Generate shareable read-only snapshot for this conversation"
-              >
-                {shareSuccess ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-status-ready shrink-0" />
-                    <span className="hidden lg:inline text-status-ready font-semibold">{shareSuccess}</span>
-                  </>
-                ) : isSharing ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-lens-teal shrink-0" />
-                    <span className="hidden lg:inline">Generating...</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-3.5 h-3.5 text-lens-teal shrink-0" />
-                    <span className="hidden lg:inline">Share Link</span>
-                  </>
-                )}
-              </button>
+              {/* Action Buttons - Grouped on far right */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleShareSession}
+                  disabled={isSharing}
+                  className="inline-flex items-center gap-1.5 p-2 lg:px-2.5 lg:py-1 min-w-[36px] min-h-[36px] lg:min-w-0 lg:min-h-0 justify-center rounded bg-white hover:bg-cotton border border-fog hover:border-lens-teal text-xs font-mono text-ink transition-all cursor-pointer shadow-2xs active:scale-95 disabled:opacity-50"
+                  title="Generate shareable read-only snapshot for this conversation"
+                >
+                  {shareSuccess ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-status-ready shrink-0" />
+                      <span className="hidden lg:inline text-status-ready font-semibold">{shareSuccess}</span>
+                    </>
+                  ) : isSharing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-lens-teal shrink-0" />
+                      <span className="hidden lg:inline">Generating...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5 text-lens-teal shrink-0" />
+                      <span className="hidden lg:inline">Share Link</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
             {shareError && (
@@ -607,7 +613,7 @@ export function ChatWorkspace({
             )}
 
             {isComparison && comparisonDocuments.length >= 3 && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cotton-subtle border border-fog text-[10px] font-mono text-ink-muted">
+              <span className="self-start inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-cotton-subtle border border-fog text-[10px] font-mono text-ink-muted">
                 Context budget: ~{Math.max(2, Math.floor(8 / comparisonDocuments.length))} chunks per document
               </span>
             )}
