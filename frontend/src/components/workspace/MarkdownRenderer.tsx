@@ -90,13 +90,71 @@ function renderInlineMarkdown(
       continue;
     }
 
-    // 6. Inline Citation Tag: [Pg. X], [Page X], [Doc, Pg. X], [MM:SS]
+    // 6. Inline Citation Tag: [Pg. X], [Page X], [Doc, Pg. X], [MM:SS], [Pg. 1, 10]
     const citationMatch = remaining.match(
-      /^\[((?:[^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3})|(?:[^\]]+?,\s*\d{1,2}:\d{2})|(?:pg\.?\s*|page\s*)?\d{1,3}|\d{1,2}:\d{2})\](?!\()/i
+      /^\[((?:[^\]]+?,\s*(?:pg\.?\s*|page\s*)?\d{1,3}(?:\s*,\s*(?:pg\.?|page)?\s*\d{1,3})*)|(?:[^\]]+?,\s*\d{1,2}:\d{2})|(?:pg\.?\s*|page\s*)?\d{1,3}(?:\s*,\s*(?:pg\.?|page)?\s*\d{1,3})*|\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})*)\](?!\()/i
     );
     if (citationMatch) {
       const citText = citationMatch[1].trim();
-      if (onCitationClick) {
+
+      // Check if this citation references multiple comma-separated pages (e.g. "Pg. 1, 10" or "Doc.pdf, Pg. 1, 10")
+      let multiPage: { docPrefix: string; pages: string[] } | null = null;
+      if (!/\d{1,2}:\d{2}/.test(citText) && citText.includes(",")) {
+        const parts = citText.split(",");
+        let docPrefix = "";
+        let pageParts = parts;
+        const firstPart = parts[0].trim();
+        const lowerFirst = firstPart.toLowerCase();
+
+        // If first part is a document name (has extension or no digits)
+        if (/\.(pdf|mp4|mp3|png|jpg|jpeg|webp)$/i.test(lowerFirst) || !/\d/.test(firstPart)) {
+          docPrefix = `${firstPart}, `;
+          pageParts = parts.slice(1);
+        }
+
+        const pages: string[] = [];
+        for (const p of pageParts) {
+          const nums = p.match(/\b\d{1,3}\b/g);
+          if (nums) {
+            pages.push(...nums);
+          }
+        }
+
+        if (pages.length > 1) {
+          multiPage = { docPrefix, pages };
+        }
+      }
+
+      if (multiPage) {
+        tokens.push(
+          <span
+            key={`cit-${key++}`}
+            className="inline-flex items-center gap-0.5 mx-0.5 px-1.5 py-0.2 rounded bg-lens-teal-light text-lens-teal font-mono text-[11px] font-semibold border border-lens-teal/40 align-baseline shadow-2xs select-none"
+          >
+            <span>[</span>
+            {multiPage.docPrefix && <span>{multiPage.docPrefix}</span>}
+            <span>Pg. </span>
+            {multiPage.pages.map((pg, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <span>, </span>}
+                {onCitationClick ? (
+                  <button
+                    type="button"
+                    onClick={() => onCitationClick(`${multiPage!.docPrefix}Pg. ${pg}`)}
+                    className="hover:underline hover:text-lens-teal-dark hover:bg-lens-teal/20 rounded px-0.5 cursor-pointer active:scale-95 transition-colors font-bold"
+                    title={`Inspect source for ${multiPage!.docPrefix}Pg. ${pg}`}
+                  >
+                    {pg}
+                  </button>
+                ) : (
+                  <span>{pg}</span>
+                )}
+              </React.Fragment>
+            ))}
+            <span>]</span>
+          </span>
+        );
+      } else if (onCitationClick) {
         tokens.push(
           <button
             key={`cit-${key++}`}

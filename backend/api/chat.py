@@ -24,6 +24,7 @@ import langsmith as ls
 import time
 import hashlib
 import redis.asyncio as redis_async
+import re
 
 router = APIRouter()
 
@@ -262,10 +263,15 @@ async def run_chat_pipeline(
         doc_sid = doc_chunk.metadata.get("source_doc_id", "")
         
         if "formatted_timestamp" in doc_chunk.metadata:
-            raw_ts = str(doc_chunk.metadata["formatted_timestamp"])
+            raw_ts = str(doc_chunk.metadata["formatted_timestamp"]).strip()
             cit_key = f"{doc_fname}, {raw_ts}" if is_multi_doc else raw_ts
             tag = f"[Source: {doc_fname} | ID: {doc_sid} | Timestamp {raw_ts}]" if is_multi_doc else f"[Source: {doc_fname} | Timestamp {raw_ts}]"
             valid_doc_citations.add(raw_ts)
+            valid_doc_citations.add(raw_ts.replace(" ", ""))
+            valid_doc_citations.add(raw_ts.replace("–", "-").replace(" ", ""))
+            m_start = re.match(r'(\d{1,2}:\d{2})', raw_ts)
+            if m_start:
+                valid_doc_citations.add(m_start.group(1))
             valid_doc_citations.add(cit_key)
         elif "page_number" in doc_chunk.metadata:
             raw_pg = str(doc_chunk.metadata["page_number"])
@@ -364,15 +370,14 @@ async def run_chat_pipeline(
         answer = str(response_content)
     
     # 5. Extract and verify citations from actual answer text
-    import re
-    # Match [Doc Name, Pg. 3] or [Doc Name, Pg. 1, 3] or [Doc Name, 02:15] or [Pg. 3] or [02:15]
+    # Match [Doc Name, Pg. 3] or [Doc Name, Pg. 1, 3] or [Doc Name, 02:15] or [Pg. 3] or [02:15] or [00:00-00:10]
     inline_matches_multi = re.findall(
-        r'\[([^\]]+?),\s*(?:(?:pg\.?|page|pages)\s*)?(\d{1,3}(?:\s*,\s*(?:pg\.?|page)?\s*\d{1,3})*)\]|\[([^\]]+?),\s*(\d{1,2}:\d{2}(?:\s*,\s*\d{1,2}:\d{2})*)\]',
+        r'\[([^\]]+?),\s*(?:(?:pg\.?|page|pages)\s*)?(\d{1,3}(?:\s*,\s*(?:pg\.?|page)?\s*\d{1,3})*)\]|\[([^\]]+?),\s*(\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})*(?:\s*,\s*\d{1,2}:\d{2})*)\]',
         answer,
         flags=re.IGNORECASE
     )
     inline_matches_single = re.findall(
-        r'\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2})\]',
+        r'\[(?:pg\.?\s*|page\s*)?(\d{1,3})\]|\[(\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?)\]',
         answer,
         flags=re.IGNORECASE
     )
@@ -384,6 +389,19 @@ async def run_chat_pipeline(
     for doc_m, pg_m, doc_m2, ts_m in inline_matches_multi:
         doc_part = (doc_m or doc_m2).strip()
         val_part = pg_m or ts_m
+        
+        # Check if doc_part is actually a page reference (e.g. "Pg. 1" or "1" in [Pg. 1, 10] or [1, 10]) in single-doc mode
+        m_page_lead = re.match(r'^(?:(?:pg\.?|page|pages)\s*)?(\d{1,3})$', doc_part, re.IGNORECASE)
+        if m_page_lead and not is_multi_doc:
+            lead_page = m_page_lead.group(1)
+            sub_pages = [lead_page] + re.findall(r'\d{1,3}', pg_m or "")
+            for sp in sub_pages:
+                cit_to_add = f"Pg. {sp}"
+                if (sp in valid_doc_citations or cit_to_add in valid_doc_citations) and cit_to_add not in seen_citations:
+                    seen_citations.add(cit_to_add)
+                    citations.append(cit_to_add)
+            continue
+
         if pg_m:
             # Handle comma-separated pages e.g. "1, 3" or "1, Pg. 3"
             sub_pages = re.findall(r'\d{1,3}', pg_m)
@@ -393,22 +411,31 @@ async def run_chat_pipeline(
                     seen_citations.add(full_cit)
                     citations.append(full_cit)
         elif ts_m:
-            sub_ts = re.findall(r'\d{1,2}:\d{2}', ts_m)
+            sub_ts = re.findall(r'\d{1,2}:\d{2}(?:\s*[-–]\s*\d{1,2}:\d{2})?', ts_m)
             for st in sub_ts:
-                full_cit = f"{doc_part}, {st}"
+                full_cit = f"{doc_part}, {st.strip()}"
                 if full_cit not in seen_citations:
                     seen_citations.add(full_cit)
                     citations.append(full_cit)
 
     # Parse single citations
     for pg_match, ts_match in inline_matches_single:
-        val = pg_match or ts_match
-        if val and (val in valid_doc_citations or f"Pg. {val}" in valid_doc_citations):
+        val = (pg_match or ts_match or "").strip()
+        if not val:
+            continue
+        val_norm = val.replace("–", "-").replace(" ", "")
+        is_valid = (
+            val in valid_doc_citations
+            or val_norm in valid_doc_citations
+            or f"Pg. {val}" in valid_doc_citations
+            or (ts_match and ts_match[:5] in valid_doc_citations)
+        )
+        if is_valid:
             # If multi-doc, find which doc it belongs to
             matched_full = None
             if is_multi_doc:
                 for full_key in chunk_citation_map:
-                    if full_key.endswith(f"Pg. {val}") or full_key.endswith(val):
+                    if full_key.endswith(f"Pg. {val}") or full_key.endswith(val) or full_key.endswith(val_norm):
                         matched_full = full_key
                         break
             cit_to_add = matched_full if matched_full else (f"Pg. {val}" if pg_match else val)
