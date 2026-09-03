@@ -178,6 +178,7 @@ export default function UnifiedShellPage() {
   // Document selection handler (client-side single doc selection)
   const handleSelectDocument = (doc: DocumentItem) => {
     setComparisonDocs([]);
+    setSelectedDocIds([]);
     setActiveDoc(doc);
     setActiveCitation(null);
     setIsSourceViewerOpen(false);

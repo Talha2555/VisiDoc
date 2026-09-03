@@ -14,7 +14,15 @@ from langchain_core.outputs import Generation
 from langchain_core.output_parsers import StrOutputParser
 from backend.core.config import settings
 from backend.core.storage import get_storage
-from backend.db.vector_store import get_vector_store, get_embeddings, get_qdrant_client, COLLECTION_NAME
+from backend.db.vector_store import (
+    get_vector_store,
+    get_embeddings,
+    get_qdrant_client,
+    COLLECTION_NAME,
+    is_rate_limit_or_quota_error,
+    parse_retry_delay,
+    EMBEDDING_RATE_LIMITER
+)
 import uuid
 import os
 import base64
@@ -99,6 +107,7 @@ async def run_chat_pipeline(
             print(f"WARNING: Exact Cache lookup error: {e}", flush=True)
 
     # 2. Semantic Cache (L2 Cache)
+    from langchain_community.vectorstores.redis.filters import RedisTag
     embeddings = get_embeddings()
     cache_store = Redis(
         redis_url=settings.REDIS_URL,
@@ -114,22 +123,24 @@ async def run_chat_pipeline(
     
     if not bypass_cache and not has_history:
         try:
-            try:
-                results = cache_store.similarity_search_with_score(
-                    query,
-                    k=1,
-                    filter=f"@document_id:{{{cache_tag}}}"
-                )
-            except Exception as e:
-                err_msg = str(e)
-                if "Syntax error" in err_msg or "filter" in err_msg.lower():
-                    results = cache_store.similarity_search_with_score(query, k=1)
-                else:
-                    raise e
+            filter_expr = RedisTag("document_id") == cache_tag
+            results = cache_store.similarity_search_with_score(
+                query,
+                k=1,
+                filter=filter_expr
+            )
             if results:
                 cached_doc, score = results[0]
                 similarity = 1.0 - score
-                if similarity >= 0.92:
+                
+                # Strict defense-in-depth: verify metadata document_id matches cache_tag
+                doc_id_in_cache = cached_doc.metadata.get("document_id")
+                if doc_id_in_cache != cache_tag:
+                    print(
+                        f"WARNING: Semantic cache document_id mismatch! Expected '{cache_tag}', got '{doc_id_in_cache}'. Discarding cache hit.",
+                        flush=True
+                    )
+                elif similarity >= 0.92:
                     answer = cached_doc.metadata.get("answer", "")
                     raw_citations = cached_doc.metadata.get("citations", [])
                     if isinstance(raw_citations, str):
@@ -166,7 +177,21 @@ async def run_chat_pipeline(
                 )
             ]
         )
-        doc_results = vector_store.similarity_search(query, k=per_doc_quota + 2, filter=base_filter)
+        # Resilient similarity search with rate-limiting & backoff
+        doc_results = []
+        for attempt in range(1, 5):
+            try:
+                EMBEDDING_RATE_LIMITER.acquire(tokens_needed=1.0)
+                doc_results = vector_store.similarity_search(query, k=per_doc_quota + 2, filter=base_filter)
+                break
+            except Exception as exc:
+                if is_rate_limit_or_quota_error(exc) and attempt < 4:
+                    api_delay = parse_retry_delay(exc)
+                    sleep_dur = (api_delay + 1.0) if api_delay else (3.0 * (2 ** (attempt - 1)))
+                    print(f"WARNING: 429 during similarity_search (attempt {attempt}/4). Retrying in {sleep_dur:.1f}s...", flush=True)
+                    time.sleep(sleep_dur)
+                else:
+                    raise exc
         
         # Pre-query liveness check: if 0 chunks returned, verify if vector index is empty
         if not doc_results:

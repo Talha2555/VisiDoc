@@ -285,17 +285,25 @@ def store_chunks_in_qdrant(chunks: List[Document], on_delay: Optional[Callable[[
         logger.info(f"Successfully stored all {total_chunks} chunks in Qdrant collection '{COLLECTION_NAME}'.")
 
 
+_GLOBAL_VECTOR_STORE: Optional[QdrantVectorStore] = None
+
 def get_vector_store() -> QdrantVectorStore:
-    """Returns the LangChain QdrantVectorStore instance for querying."""
+    """Returns the cached LangChain QdrantVectorStore instance for querying."""
+    global _GLOBAL_VECTOR_STORE
+    if _GLOBAL_VECTOR_STORE is not None:
+        return _GLOBAL_VECTOR_STORE
+
     client = get_qdrant_client()
     ensure_collection_exists(client)
     embeddings = get_embeddings()
     
-    return QdrantVectorStore(
+    _GLOBAL_VECTOR_STORE = QdrantVectorStore(
         client=client,
         collection_name=COLLECTION_NAME,
-        embedding=embeddings
+        embedding=embeddings,
+        validate_collection_config=False
     )
+    return _GLOBAL_VECTOR_STORE
 
 
 def get_document_image_ids(document_id: str) -> List[dict]:

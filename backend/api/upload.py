@@ -749,7 +749,8 @@ async def delete_document(
                 
         # 5b. L2 Semantic Cache index docs
         try:
-            search_res = await redis_client.execute_command("FT.SEARCH", "semantic_cache", f'@document_id:{{"{document_id}"}}', "NOCONTENT")
+            escaped_doc_id = str(document_id).replace("-", r"\-")
+            search_res = await redis_client.execute_command("FT.SEARCH", "semantic_cache", f"@document_id:{{{escaped_doc_id}}}", "NOCONTENT")
             if search_res and len(search_res) > 1:
                 semantic_keys = [k.decode('utf-8') if isinstance(k, bytes) else k for k in search_res[1:]]
                 if semantic_keys:
