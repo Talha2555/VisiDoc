@@ -158,6 +158,7 @@ export default function UnifiedShellPage() {
     setComparisonDocs(selectedDocs);
     setActiveDoc(null);
     setActiveCitation(null);
+    setIsSourceViewerOpen(false);
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", `?compare=${selectedDocs.map((d) => d.id).join(",")}`);
     }
@@ -168,6 +169,7 @@ export default function UnifiedShellPage() {
     setComparisonDocs([]);
     setSelectedDocIds([]);
     setActiveCitation(null);
+    setIsSourceViewerOpen(false);
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", "/");
     }
@@ -178,6 +180,7 @@ export default function UnifiedShellPage() {
     setComparisonDocs([]);
     setActiveDoc(doc);
     setActiveCitation(null);
+    setIsSourceViewerOpen(false);
     if (typeof window !== "undefined") {
       window.history.pushState(null, "", `?doc=${doc.id}`);
     }

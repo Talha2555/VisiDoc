@@ -148,29 +148,7 @@ export function ChatWorkspace({
 
               if (lastAiMsgWithCits && lastAiMsgWithCits.citations && lastAiMsgWithCits.citations.length > 0) {
                 handleCitationClick(lastAiMsgWithCits.citations[0], lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts || [], false);
-              } else if (comparisonDocuments[0]) {
-                // Fallback to Page 1 of first comparison document
-                onSelectCitation({
-                  label: "Page 1",
-                  contextText: "",
-                  pageNumber: "1",
-                  messageId: "doc-init",
-                  documentId: comparisonDocuments[0].id,
-                  documentFilename: comparisonDocuments[0].filename,
-                  docModality: comparisonDocuments[0].modality,
-                }, false);
               }
-            } else if (comparisonDocuments[0]) {
-              // Empty history - default to Page 1 of first comparison doc
-              onSelectCitation({
-                label: "Page 1",
-                contextText: "",
-                pageNumber: "1",
-                messageId: "doc-init",
-                documentId: comparisonDocuments[0].id,
-                documentFilename: comparisonDocuments[0].filename,
-                docModality: comparisonDocuments[0].modality,
-              }, false);
             }
 
             const unready = statuses.filter((s) => s.status !== "ready" && s.status !== "partial");
@@ -204,29 +182,7 @@ export function ChatWorkspace({
 
               if (lastAiMsgWithCits && lastAiMsgWithCits.citations && lastAiMsgWithCits.citations.length > 0) {
                 handleCitationClick(lastAiMsgWithCits.citations[0], lastAiMsgWithCits.id, lastAiMsgWithCits.retrieved_contexts || [], false);
-              } else {
-                // Fallback to Page 1 of primary doc
-                onSelectCitation({
-                  label: "Page 1",
-                  contextText: "",
-                  pageNumber: "1",
-                  messageId: "doc-init",
-                  documentId: primaryDoc.id,
-                  documentFilename: primaryDoc.filename,
-                  docModality: primaryDoc.modality,
-                }, false);
               }
-            } else {
-              // Empty history - default to Page 1 of primary doc
-              onSelectCitation({
-                label: "Page 1",
-                contextText: "",
-                pageNumber: "1",
-                messageId: "doc-init",
-                documentId: primaryDoc.id,
-                documentFilename: primaryDoc.filename,
-                docModality: primaryDoc.modality,
-              }, false);
             }
 
             if (statusData.status !== "ready" && statusData.status !== "partial") {

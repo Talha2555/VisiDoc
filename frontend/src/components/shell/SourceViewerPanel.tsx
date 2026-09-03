@@ -115,15 +115,23 @@ export function SourceViewerPanel({
   const effectiveDocFilename = currentDocObj?.filename || activeCitation?.documentFilename || documentFilename;
   const effectiveModality = currentDocObj?.modality || activeCitation?.docModality || docModality;
 
-  // Extract page number from citation or fallback to Page 1 for PDFs
+  // Extract page number from citation (only when an active citation is provided)
   const pageNum = React.useMemo(() => {
+    if (!activeCitation) {
+      return null;
+    }
     if (effectiveModality === "video" || effectiveModality === "audio") {
       return null;
     }
     return resolvePageNumber(activeCitation, 1);
   }, [activeCitation, effectiveModality]);
 
-  const isPdfCitation = effectiveModality !== "video" && effectiveModality !== "audio" && (pageNum !== null || !activeCitation?.timestamp);
+  const isPdfCitation = Boolean(
+    activeCitation &&
+    effectiveModality !== "video" &&
+    effectiveModality !== "audio" &&
+    (pageNum !== null || !activeCitation?.timestamp)
+  );
 
   // Fetch rendered PDF page image whenever citation or active document changes
   useEffect(() => {
@@ -353,7 +361,6 @@ export function SourceViewerPanel({
                 <span className="font-semibold text-ink flex items-center gap-1">
                   <BookOpen className="w-3.5 h-3.5 text-citation-gold" />
                   PAGE {pageNum}
-                  {!activeCitation && <span className="text-[10px] text-ink-faint font-normal ml-1">(Document Overview)</span>}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
