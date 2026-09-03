@@ -20,6 +20,7 @@ import {
 import { api, ChatMessage, DocumentItem, DocumentStatusResponse } from "@/lib/api";
 import { ActiveCitation } from "@/components/shell/SourceViewerPanel";
 import { MarkdownRenderer } from "@/components/workspace/MarkdownRenderer";
+import { formatUserFacingError } from "@/lib/utils";
 
 interface ChatWorkspaceProps {
   document?: DocumentItem | null;
@@ -592,7 +593,7 @@ export function ChatWorkspace({
                     {idx > 0 && "; "}
                     <span className="font-mono font-bold text-ink">{pd.filename}</span>
                     {pd.error_details && pd.error_details.length > 0
-                      ? ` (${pd.error_details.join("; ")})`
+                      ? ` (${pd.error_details.map(formatUserFacingError).join("; ")})`
                       : " has unindexed modalities"}
                   </span>
                 ))}

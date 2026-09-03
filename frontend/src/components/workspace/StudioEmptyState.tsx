@@ -17,6 +17,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { DocumentItem } from "@/lib/api";
+import { formatUserFacingError } from "@/lib/utils";
 
 interface StudioEmptyStateProps {
   onFileUpload: (file: File, modalityType: string) => Promise<void>;
@@ -293,7 +294,10 @@ export function StudioEmptyState({
                             </span>
                           </div>
                         ) : doc.status === "failed" ? (
-                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEE2E2] text-status-failed border border-[#FECACA] shrink-0">
+                          <div
+                            title={doc.error_details && doc.error_details.length > 0 ? `Ingestion Failed:\n${doc.error_details.map(formatUserFacingError).join("\n")}` : "Ingestion Failed"}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEE2E2] text-status-failed border border-[#FECACA] shrink-0"
+                          >
                             <AlertCircle className="w-3 h-3 text-status-failed" />
                             <span className="font-mono text-[10px] uppercase font-medium tracking-wider text-status-failed">
                               Failed
@@ -301,7 +305,7 @@ export function StudioEmptyState({
                           </div>
                         ) : doc.status === "partial" ? (
                           <div
-                            title={doc.error_details && doc.error_details.length > 0 ? `Partial Ingestion:\n${doc.error_details.join("\n")}` : "Partial Ingestion (Warning)"}
+                            title={doc.error_details && doc.error_details.length > 0 ? `Partial Ingestion:\n${doc.error_details.map(formatUserFacingError).join("\n")}` : "Partial Ingestion (Warning)"}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] shrink-0"
                           >
                             <AlertTriangle className="w-3 h-3 text-[#B45309]" />

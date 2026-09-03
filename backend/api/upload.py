@@ -20,6 +20,7 @@ from backend.core.config import settings
 from backend.core.storage import get_storage, StorageError, StorageConnectionError, StorageFileNotFoundError
 import redis.asyncio as redis_async
 import json
+import re
 
 from langchain_core.documents import Document as LangchainDocument
 from backend.pipelines.image_classifier import classify_image
@@ -40,6 +41,71 @@ async def update_status(db: AsyncSession, doc_id: str, step: str, status: str, d
     )
     db.add(new_status)
     await db.commit()
+
+
+def sanitize_error_detail(err_str: str, modality: str = "document") -> str:
+    """
+    Translates raw backend/library exception strings into clear, user-friendly
+    plain-language error messages for client-facing tooltips and banners.
+    Preserves raw technical details in server logs and ProcessingStatus steps.
+    """
+    if not err_str:
+        return "An unknown error occurred during ingestion."
+
+    lower = err_str.lower()
+    mod_name = {
+        "pdf": "PDF",
+        "audio": "audio",
+        "video": "video",
+        "image": "image"
+    }.get(modality.lower(), "document")
+
+    # 1. Corrupted, invalid, or unreadable file (e.g. PyMuPDF FileDataError, bad zip, cv2 fail, etc.)
+    if any(k in lower for k in [
+        "failed to open", "filedataerror", "cannot open", "could not open",
+        "invalid file", "bad zip", "syntax error", "eoferror", "emptyfile",
+        "corrupt", "damaged", "unsupported format"
+    ]):
+        return f"This {mod_name} file could not be read. Please check that it's a valid, non-corrupted {mod_name} file and try uploading again."
+
+    # 2. Encrypted / password protected
+    if any(k in lower for k in ["password", "encrypted", "decrypt"]):
+        return f"This {mod_name} is password-protected or encrypted. Please remove password protection and try uploading again."
+
+    # 3. Empty / zero usable content
+    if any(k in lower for k in ["extraction failed to produce", "no chunks", "empty summary", "extracted no text", "no usable"]):
+        return f"This {mod_name} did not yield any readable text or visual content. Please verify that the file contains extractable content and try again."
+
+    # 4. Audio transcription / Whisper failure
+    if any(k in lower for k in ["audio transcription failed", "ffmpeg audio extraction failed", "audio processing failed", "whisper", "transcription"]):
+        return "Audio transcription was unable to process the spoken track. Please check that the audio is audible, clear, and in a supported format (MP3, WAV, M4A, OGG)."
+
+    # 5. Video keyframe / decoding failure
+    if any(k in lower for k in ["video keyframe extraction failed", "opencv", "video_processing", "decode"]):
+        return "Video processing was unable to decode the video stream or keyframes. Please verify that the video is encoded in a standard format (MP4, MOV, AVI, MKV)."
+
+    # 6. OCR / text recognition failure
+    if any(k in lower for k in ["ocr", "tesseract", "pytesseract"]):
+        return "Text recognition (OCR) encountered an issue processing embedded images in this document."
+
+    # 7. Vision model / diagram analysis failure
+    if any(k in lower for k in ["figure vision", "vision model", "vision analysis", "vision failed"]):
+        return "Visual AI analysis was unable to process one or more figures or diagrams in this document."
+
+    # 8. Rate limit / Gemini quota
+    if any(k in lower for k in ["429", "resource_exhausted", "quota", "rate limit"]):
+        return "AI service rate limit reached during ingestion. Please click 'Retry Ingestion' to resume processing."
+
+    # 9. Vector index sync
+    if any(k in lower for k in ["vector search index is empty", "out of sync", "qdrant"]):
+        return "The indexed content for this document is currently out of sync. Please click 'Retry Ingestion' to re-index it."
+
+    # 10. Strip any internal filesystem paths or raw python tracebacks
+    clean_msg = re.sub(r"['\"][^'\"]*(?:uploads|app|data|\/|\\)[^'\"]*['\"]", "", err_str).strip()
+    clean_msg = re.sub(r"(?:at\s+line\s+\d+|Traceback.*|File\s+['\"][^'\"]+['\"])", "", clean_msg, flags=re.DOTALL).strip()
+    if clean_msg and len(clean_msg) < 120 and not any(k in clean_msg.lower() for k in ["traceback", "exception", "errno"]):
+        return clean_msg
+    return f"An unexpected error occurred while processing this {mod_name}. Please check the file and try uploading again."
 
 
 async def process_document_background(document_id: str, ext: str):
@@ -200,25 +266,27 @@ async def process_document_background(document_id: str, ext: str):
 
                 if errors:
                     doc.status = "partial"
-                    doc.error_details = json.dumps(errors)
+                    doc.error_details = json.dumps([sanitize_error_detail(e, doc.modality or ext) for e in errors])
                 else:
                     doc.status = "ready"
                     doc.error_details = None
             else:
                 # No chunks produced from any modality
                 doc.status = "failed"
-                doc.error_details = json.dumps(errors if errors else ["Extraction failed to produce any usable text or visual content"])
+                user_errs = [sanitize_error_detail(e, doc.modality or ext) for e in errors] if errors else [sanitize_error_detail("Extraction failed to produce any usable text or visual content", doc.modality or ext)]
+                doc.error_details = json.dumps(user_errs)
                 await update_status(db, document_id, "processing", "failed", details="; ".join(errors) if errors else "No chunks extracted")
 
             await db.commit()
 
         except Exception as e:
             logger.error(f"Background processing failed for document {document_id}: {e}", exc_info=True)
+            # Preserve raw technical string in ProcessingStatus table for admin debugging
             await update_status(db, document_id, "processing", "failed", details=str(e))
             doc = await db.get(Document, uuid.UUID(document_id))
             if doc:
                 doc.status = "failed"
-                doc.error_details = json.dumps([str(e)])
+                doc.error_details = json.dumps([sanitize_error_detail(str(e), doc.modality or ext)])
                 await db.commit()
 
 
