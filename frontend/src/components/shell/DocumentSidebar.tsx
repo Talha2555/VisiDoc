@@ -18,8 +18,14 @@ import {
   RefreshCw,
   FolderOpen,
   Sparkles,
+  Check,
+  X,
+  MoreVertical,
+  Info,
 } from "lucide-react";
 import { DocumentItem } from "@/lib/api";
+import { formatUserFacingError } from "@/lib/utils";
+import { DocumentDetailsModal } from "./DocumentDetailsModal";
 
 interface DocumentSidebarProps {
   documents: DocumentItem[];
@@ -41,6 +47,7 @@ interface DocumentSidebarProps {
   onCloseMobile: () => void;
   onUploadFile?: (file: File, modalityType: string) => Promise<void>;
   isUploading?: boolean;
+  initialEditingDocId?: string | null;
 }
 
 export function DocumentSidebar({
@@ -63,17 +70,42 @@ export function DocumentSidebar({
   onCloseMobile,
   onUploadFile,
   isUploading,
+  initialEditingDocId,
 }: DocumentSidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [editingDocId, setEditingDocId] = useState<string | null>(null);
-  const [editValue, setEditValue] = useState("");
-  const [editingExt, setEditingExt] = useState("");
+  const [editingDocId, setEditingDocId] = useState<string | null>(initialEditingDocId || null);
+  
+  // Calculate initial edit values if initialEditingDocId is passed
+  const initialDoc = initialEditingDocId ? documents.find((d) => d.id === initialEditingDocId) : null;
+  const initialDotIdx = initialDoc ? initialDoc.filename.lastIndexOf(".") : -1;
+  const [editValue, setEditValue] = useState<string>(
+    initialDoc
+      ? (initialDotIdx > 0 ? initialDoc.filename.slice(0, initialDotIdx) : initialDoc.filename)
+      : ""
+  );
+  const [editingExt, setEditingExt] = useState<string>(
+    initialDoc
+      ? (initialDotIdx > 0 ? initialDoc.filename.slice(initialDotIdx) : ".pdf")
+      : ""
+  );
   const [isRenaming, setIsRenaming] = useState(false);
+  const [activeMenuDocId, setActiveMenuDocId] = useState<string | null>(null);
+  const [detailsDoc, setDetailsDoc] = useState<DocumentItem | null>(null);
+
+  // Close overflow menu when clicking outside
+  React.useEffect(() => {
+    const handleGlobalClick = () => setActiveMenuDocId(null);
+    if (activeMenuDocId) {
+      window.addEventListener("click", handleGlobalClick);
+      return () => window.removeEventListener("click", handleGlobalClick);
+    }
+  }, [activeMenuDocId]);
 
   const handleStartEditing = (e: React.SyntheticEvent, doc: DocumentItem) => {
     e.stopPropagation();
     e.preventDefault();
+    setActiveMenuDocId(null);
     setEditingDocId(doc.id);
     const lastDotIdx = doc.filename.lastIndexOf(".");
     if (lastDotIdx > 0) {
@@ -93,6 +125,7 @@ export function DocumentSidebar({
       setEditValue("");
       setEditingExt("");
       setIsDropdownOpen(false);
+      setActiveMenuDocId(null);
     }
   }, [isOpen]);
 
@@ -171,9 +204,10 @@ export function DocumentSidebar({
       );
     }
     if (status === "failed") {
+      const formatted = (errorDetails || []).map(formatUserFacingError);
       return (
         <span
-          title={errorDetails && errorDetails.length > 0 ? `Ingestion Failed:\n${errorDetails.join("\n")}` : "Ingestion Failed"}
+          title={formatted.length > 0 ? `Ingestion Failed:\n${formatted.join("\n")}` : "Ingestion Failed"}
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FEE2E2] text-status-failed border border-[#FECACA] shrink-0"
         >
           <AlertCircle className="w-2.5 h-2.5 shrink-0" />
@@ -184,9 +218,10 @@ export function DocumentSidebar({
       );
     }
     if (status === "partial") {
+      const formatted = (errorDetails || []).map(formatUserFacingError);
       return (
         <span
-          title={errorDetails && errorDetails.length > 0 ? `Partial Ingestion:\n${errorDetails.join("\n")}` : "Partial Ingestion (Warning)"}
+          title={formatted.length > 0 ? `Partial Ingestion:\n${formatted.join("\n")}` : "Partial Ingestion (Warning)"}
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#FDE68A] shrink-0"
         >
           <AlertTriangle className="w-2.5 h-2.5 shrink-0 text-[#B45309]" />
@@ -451,45 +486,10 @@ export function DocumentSidebar({
                   }}
                   className={`group relative flex items-center justify-between py-2.5 px-3 min-h-[46px] rounded text-xs transition-all cursor-pointer ${selectionStyle}`}
                 >
-                  {/* Selection Checkbox for Comparison with 40px touch hit area */}
-                  {isQueryable && onToggleSelectDoc && (
-                    <div
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleSelectDoc(doc.id);
-                      }}
-                      className="mr-2.5 shrink-0 cursor-pointer flex items-center gap-1.5 p-2 -my-2 -ml-1 rounded hover:bg-black/5 transition-colors"
-                      title={isSelected ? "Deselect from comparison" : "Select for comparison (Max 4)"}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => {}}
-                        className={`w-4 h-4 rounded border-fog cursor-pointer ${
-                          selectedIdx === 1 ? "accent-citation-gold text-citation-gold" : "accent-lens-teal text-lens-teal"
-                        }`}
-                      />
-                      {isSelected && (
-                        <span
-                          className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider ${
-                            selectedIdx === 0
-                              ? "bg-lens-teal/10 text-lens-teal border-lens-teal/30"
-                              : selectedIdx === 1
-                              ? "bg-citation-gold/15 text-citation-gold border-citation-gold/40"
-                              : selectedIdx === 2
-                              ? "bg-purple-100 text-purple-700 border-purple-300"
-                              : "bg-amber-100 text-amber-800 border-amber-300"
-                          }`}
-                        >
-                          {docBadgeLetters[selectedIdx] || `Doc ${selectedIdx + 1}`}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
                   {editingDocId === doc.id ? (
+                    /* Dedicated Full-Width Inline Editing State */
                     <div
-                      className="flex items-center gap-1.5 flex-1 min-w-0 pr-1"
+                      className="flex items-center gap-1.5 flex-1 min-w-0"
                       onClick={(e) => {
                         e.stopPropagation();
                         e.preventDefault();
@@ -498,16 +498,15 @@ export function DocumentSidebar({
                       onTouchStart={(e) => e.stopPropagation()}
                     >
                       {getModalityIcon(doc)}
-                      <div className="flex items-center flex-1 min-w-0 bg-white border border-lens-teal rounded px-1.5 py-0.5 shadow-xs">
+                      <div className="flex items-center flex-1 min-w-0 bg-white border border-lens-teal rounded px-2 py-1 shadow-xs ring-1 ring-lens-teal/20">
                         <input
                           type="text"
                           value={editValue}
                           onChange={(e) => setEditValue(e.target.value)}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                          }}
+                          onClick={(e) => e.stopPropagation()}
                           onFocus={(e) => {
                             e.stopPropagation();
+                            e.target.select();
                           }}
                           onPointerDown={(e) => e.stopPropagation()}
                           onTouchStart={(e) => e.stopPropagation()}
@@ -520,104 +519,208 @@ export function DocumentSidebar({
                               handleCancelEditing();
                             }
                           }}
-                          onBlur={() => handleSaveRename(doc.id)}
                           disabled={isRenaming}
                           autoFocus
+                          placeholder="Document name"
                           className="flex-1 min-w-0 bg-transparent text-ink font-sans text-xs outline-none"
                         />
                         {editingExt && (
-                          <span className="font-mono text-[10px] text-ink-muted bg-cotton px-1 py-0.2 rounded border border-fog/60 shrink-0 select-none ml-1">
+                          <span className="font-mono text-[10px] text-ink-muted bg-cotton px-1.5 py-0.5 rounded border border-fog/80 shrink-0 select-none ml-1.5 font-medium">
                             {editingExt}
                           </span>
                         )}
                       </div>
-                      {isRenaming && <Loader2 className="w-3 h-3 animate-spin text-lens-teal shrink-0" />}
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 min-w-0 pr-2 flex-1">
-                      {getModalityIcon(doc)}
-                      <div className="min-w-0 flex-1">
-                        <span className="block truncate font-sans text-xs text-ink">
-                          {doc.filename}
-                        </span>
-                        <span
-                          className={`block font-mono text-[10px] ${
-                            doc.status === "ready"
-                              ? "text-ink-faint"
-                              : doc.status === "partial"
-                              ? "text-[#B45309] font-medium"
-                              : doc.status === "failed"
-                              ? "text-status-failed font-medium"
-                              : "text-lens-teal font-medium"
-                          }`}
-                        >
-                          {doc.status === "ready"
-                            ? "Ready for Q&A"
-                            : doc.status === "partial"
-                            ? "Partial Ingestion (Warning)"
-                            : doc.status === "failed"
-                            ? "Ingestion Failed"
-                            : "Analyzing..."}
-                        </span>
+
+                      {/* Dedicated Save & Cancel Action Buttons */}
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isRenaming ? (
+                          <div className="w-8 h-8 flex items-center justify-center">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-lens-teal" />
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                handleSaveRename(doc.id);
+                              }}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onTouchStart={(e) => e.stopPropagation()}
+                              title="Save rename"
+                              className="min-w-[36px] min-h-[36px] lg:min-w-[28px] lg:min-h-[28px] p-1.5 flex items-center justify-center rounded bg-lens-teal hover:bg-lens-teal-dark text-white transition-colors cursor-pointer active:scale-95 shadow-2xs"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                e.preventDefault();
+                                handleCancelEditing();
+                              }}
+                              onMouseDown={(e) => e.preventDefault()}
+                              onTouchStart={(e) => e.stopPropagation()}
+                              title="Cancel rename"
+                              className="min-w-[36px] min-h-[36px] lg:min-w-[28px] lg:min-h-[28px] p-1.5 flex items-center justify-center rounded text-ink-muted hover:text-ink hover:bg-fog/60 transition-colors cursor-pointer active:scale-95"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
+                  ) : (
+                    /* Default Row State: Checkbox, Name/Status, and Action Buttons */
+                    <>
+                      {/* Selection Checkbox for Comparison with 40px touch hit area */}
+                      {isQueryable && onToggleSelectDoc && (
+                        <div
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleSelectDoc(doc.id);
+                          }}
+                          className="mr-2.5 shrink-0 cursor-pointer flex items-center gap-1.5 p-2 -my-2 -ml-1 rounded hover:bg-black/5 transition-colors"
+                          title={isSelected ? "Deselect from comparison" : "Select for comparison (Max 4)"}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {}}
+                            className={`w-4 h-4 rounded border-fog cursor-pointer ${
+                              selectedIdx === 1 ? "accent-citation-gold text-citation-gold" : "accent-lens-teal text-lens-teal"
+                            }`}
+                          />
+                          {isSelected && (
+                            <span
+                              className={`font-mono text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider ${
+                                selectedIdx === 0
+                                  ? "bg-lens-teal/10 text-lens-teal border-lens-teal/30"
+                                  : selectedIdx === 1
+                                  ? "bg-citation-gold/15 text-citation-gold border-citation-gold/40"
+                                  : selectedIdx === 2
+                                  ? "bg-purple-100 text-purple-700 border-purple-300"
+                                  : "bg-amber-100 text-amber-800 border-amber-300"
+                              }`}
+                            >
+                              {docBadgeLetters[selectedIdx] || `Doc ${selectedIdx + 1}`}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Expanded Filename Area with 2-line wrapping */}
+                      <div className="flex items-start gap-2.5 min-w-0 pr-1 flex-1 py-0.5">
+                        <div className="mt-0.5 shrink-0">
+                          {getModalityIcon(doc)}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <span
+                            onClick={() => onSelectDoc(doc)}
+                            className="block font-sans text-xs text-ink font-medium leading-snug line-clamp-2 break-all sm:break-words hover:text-lens-teal transition-colors cursor-pointer select-text"
+                            title={doc.filename}
+                          >
+                            {doc.filename}
+                          </span>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            {getStatusIndicator(doc.status, doc.id, doc.error_details)}
+                            {doc.created_at && (
+                              <span className="font-mono text-[9px] text-ink-faint">
+                                {new Date(doc.created_at).toLocaleDateString(undefined, {
+                                  month: "short",
+                                  day: "numeric",
+                                })}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Single Accessible Overflow Action Button (44px touch target on mobile) */}
+                      <div className="relative shrink-0 self-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            setActiveMenuDocId(activeMenuDocId === doc.id ? null : doc.id);
+                          }}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          title="Document options"
+                          className="min-w-[44px] min-h-[44px] lg:min-w-[28px] lg:min-h-[28px] p-2 lg:p-1 flex items-center justify-center text-ink-muted hover:text-ink hover:bg-cotton-subtle rounded-md transition-colors cursor-pointer active:scale-95"
+                        >
+                          <MoreVertical className="w-4 h-4 text-ink-muted" />
+                        </button>
+
+                        {/* Dropdown Menu */}
+                        {activeMenuDocId === doc.id && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute right-0 top-full mt-1 w-44 bg-white border border-fog rounded-md shadow-lg py-1 z-40 animate-in fade-in zoom-in-95 duration-100"
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveMenuDocId(null);
+                                setDetailsDoc(doc);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-ink hover:bg-cotton-subtle transition-colors cursor-pointer text-left"
+                            >
+                              <Info className="w-3.5 h-3.5 text-ink-muted" />
+                              <span>Document Details</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveMenuDocId(null);
+                                handleStartEditing(e, doc);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-ink hover:bg-cotton-subtle transition-colors cursor-pointer text-left"
+                            >
+                              <Pencil className="w-3.5 h-3.5 text-ink-muted" />
+                              <span>Rename</span>
+                            </button>
+
+                            {(doc.status === "failed" || doc.status === "partial") && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveMenuDocId(null);
+                                  onRetryDoc(doc.id);
+                                }}
+                                disabled={isRetrying}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-xs text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer text-left"
+                              >
+                                <RotateCw className={`w-3.5 h-3.5 text-amber-600 ${isRetrying ? "animate-spin" : ""}`} />
+                                <span>Retry Ingestion</span>
+                              </button>
+                            )}
+
+                            <div className="h-px bg-fog my-1" />
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveMenuDocId(null);
+                                onDeleteDoc(doc);
+                              }}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-xs text-status-failed hover:bg-red-50 transition-colors cursor-pointer text-left"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 text-status-failed" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </>
                   )}
-
-                  {/* Actions & Status Indicator */}
-                  <div className="flex items-center gap-0.5 lg:gap-1.5 shrink-0">
-                    {getStatusIndicator(doc.status, doc.id, doc.error_details)}
-
-                    {/* Retry Button if Failed or Partial */}
-                    {(doc.status === "failed" || doc.status === "partial") && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          e.preventDefault();
-                          onRetryDoc(doc.id);
-                        }}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onTouchStart={(e) => e.stopPropagation()}
-                        disabled={isRetrying}
-                        title={doc.status === "partial" ? "Retry Full Ingestion" : "Retry Ingestion"}
-                        className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-amber-600 hover:text-amber-800 hover:bg-amber-100 rounded transition-colors cursor-pointer active:scale-95"
-                      >
-                        <RotateCw className={`w-3.5 h-3.5 lg:w-3 lg:h-3 ${isRetrying ? "animate-spin" : ""}`} />
-                      </button>
-                    )}
-
-                    {/* Rename Action Button - 44px min touch target on mobile, hover-revealed on desktop */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        handleStartEditing(e, doc);
-                      }}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      title="Rename document"
-                      className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-ink-muted lg:text-ink-faint hover:text-lens-teal hover:bg-lens-teal-light rounded transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 focus:opacity-100 cursor-pointer active:scale-95"
-                    >
-                      <Pencil className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
-                    </button>
-
-                    {/* Delete Action Button - 44px min touch target on mobile, hover-revealed on desktop */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        onDeleteDoc(doc);
-                      }}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onTouchStart={(e) => e.stopPropagation()}
-                      title="Delete document"
-                      className="min-w-[44px] min-h-[44px] lg:min-w-0 lg:min-h-0 p-2 lg:p-1 flex items-center justify-center text-ink-muted lg:text-ink-faint hover:text-status-failed hover:bg-red-50 rounded transition-colors opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus:opacity-100 focus:opacity-100 cursor-pointer active:scale-95"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 lg:w-3 lg:h-3" />
-                    </button>
-                  </div>
                 </div>
               );
             })
@@ -662,6 +765,16 @@ export function DocumentSidebar({
           </div>
         )}
       </aside>
+
+      {/* Document Details Modal */}
+      <DocumentDetailsModal
+        doc={detailsDoc}
+        onClose={() => setDetailsDoc(null)}
+        onSelectDoc={(doc) => {
+          onSelectDoc(doc);
+          onCloseMobile();
+        }}
+      />
     </>
   );
 }

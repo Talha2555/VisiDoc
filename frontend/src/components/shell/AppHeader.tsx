@@ -1,10 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 
 import Link from "next/link";
-import { User, LogOut, PanelLeftClose, PanelLeft, BookOpen, Layers, Sparkles, X, FileText, Volume2, Video } from "lucide-react";
+import { User, LogOut, PanelLeftClose, PanelLeft, BookOpen, Layers, Sparkles, X, FileText, Volume2, Video, Info } from "lucide-react";
 import { DocumentItem, DocumentStatusResponse } from "@/lib/api";
+import { DocumentDetailsModal } from "./DocumentDetailsModal";
 
 interface AppHeaderProps {
   userEmail?: string;
@@ -58,7 +59,10 @@ export function AppHeader({
   onToggleSourceViewer,
   onResetActiveDoc,
 }: AppHeaderProps) {
+  const [showDetails, setShowDetails] = useState(false);
+  const [selectedComparisonDoc, setSelectedComparisonDoc] = useState<DocumentItem | null>(null);
   const isComparison = comparisonDocs.length > 1;
+
   return (
     <header className="h-14 border-b border-fog bg-white flex items-center justify-between px-2.5 sm:px-4 md:px-5 shrink-0 z-50 shadow-xs">
       {/* Left Branding & Sidebar Toggle */}
@@ -137,12 +141,16 @@ export function AppHeader({
           )}
         </div>
       ) : activeDoc ? (
-        /* Single-Document Mode Capsule */
-        <div className="flex items-center gap-2 px-2.5 sm:px-3 py-1 bg-cotton-subtle border border-fog hover:border-fog-dark rounded-full shadow-2xs transition-all max-w-[220px] sm:max-w-xs md:max-w-md min-w-0 mx-1.5 sm:mx-3">
-          <div className="flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 rounded bg-lens-teal text-white shrink-0 shadow-2xs">
+        /* Single-Document Mode Capsule - Expanded Space & Tap to View Full Details */
+        <div
+          onClick={() => setShowDetails(true)}
+          title={`${activeDoc.filename} (Tap to view full name & details)`}
+          className="flex items-center gap-2 px-2.5 sm:px-3 py-1 bg-cotton-subtle hover:bg-cotton border border-fog hover:border-fog-dark rounded-full shadow-2xs transition-all flex-1 min-w-0 max-w-[260px] sm:max-w-sm md:max-w-lg mx-1 sm:mx-3 cursor-pointer group active:scale-98"
+        >
+          <div className="flex items-center justify-center w-4 h-4 sm:w-5 sm:h-5 rounded bg-lens-teal text-white shrink-0 shadow-2xs group-hover:bg-lens-teal-dark transition-colors">
             {getModalityIcon(activeDoc.modality)}
           </div>
-          <span className="font-mono text-xs font-semibold text-ink truncate leading-none">
+          <span className="font-mono text-xs font-semibold text-ink truncate leading-none flex-1 min-w-0 group-hover:text-lens-teal transition-colors">
             {activeDoc.filename}
           </span>
           <div className="flex items-center gap-1.5 pl-2 border-l border-fog shrink-0">
@@ -209,6 +217,15 @@ export function AppHeader({
           <span className="hidden sm:inline">Logout</span>
         </button>
       </div>
+
+      {/* Full Document Overview Modal on Tap */}
+      <DocumentDetailsModal
+        doc={showDetails ? activeDoc : selectedComparisonDoc}
+        onClose={() => {
+          setShowDetails(false);
+          setSelectedComparisonDoc(null);
+        }}
+      />
     </header>
   );
 }
