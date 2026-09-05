@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useAuth } from "@/lib/auth-context";
-import { BookOpen, ShieldCheck, ArrowRight, Loader2 } from "lucide-react";
+import { BookOpen, ShieldCheck, ArrowRight, Loader2, Info } from "lucide-react";
 
 function ArchivalVLogo({ className = "w-12 h-12" }: { className?: string }) {
   return (
@@ -105,9 +105,30 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded">
-              {error}
-            </div>
+            (error.toLowerCase().includes("registration is disabled") ||
+              error.toLowerCase().includes("public registration") ||
+              error.toLowerCase().includes("registrations are currently closed")) ? (
+              <div
+                id="registration-closed-alert"
+                className="mb-5 p-3.5 bg-[#FAF4EB] border border-[#B8862E]/40 rounded-md text-xs shadow-xs"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Info className="w-4 h-4 text-[#B8862E] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-[#1F2A44] font-mono uppercase tracking-wider text-[11px]">
+                      New Registrations Closed
+                    </p>
+                    <p className="text-[#57657E] leading-relaxed">
+                      Public self-registration is currently paused. Please reach out or send a DM for researcher access.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded">
+                {error}
+              </div>
+            )
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
