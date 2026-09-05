@@ -21,7 +21,14 @@ class Settings(BaseSettings):
     R2_BUCKET_NAME: str = ""
     R2_ENDPOINT_URL: str = ""
     
+    # Public Registration Control
+    ALLOW_PUBLIC_REGISTRATION: bool = False
+    
+    # Optional production / staging database overrides
+    PROD_DATABASE_URL: str = ""
+
     class Config:
         env_file = ".env"
+        extra = "ignore"
 
 settings = Settings()
